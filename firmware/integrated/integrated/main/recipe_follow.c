@@ -12,6 +12,10 @@
 #include <stdio.h>
 #include <string.h>
 
+enum { RECIPE_WINDOW_MS = 45000, RECIPE_MAX_ATTEMPTS = 3 };
+static unsigned weight_attempts;
+static int64_t retry_at_us;
+static hub_machine_selection_identity_t recipe_machine;
 static atomic_bool enabled;
 static atomic_uint permit_until_ms;
 static atomic_uint job_generation;
@@ -68,8 +72,9 @@ void gbs_recipe_follow_cancel(void) { atomic_store(&permit_until_ms, 0); }
 bool gbs_recipe_follow_can_write(void)
 {
     // shortcut: no verified extraction-start feed yet; require applied status before pulling a shot until that feed is wired.
+    if (hub_brew_timer_is_brewing()) gbs_recipe_follow_cancel();
     uint32_t deadline = atomic_load(&permit_until_ms), now = (uint32_t)(esp_timer_get_time() / 1000);
-    return atomic_load(&enabled) && deadline && (int32_t)(deadline - now) > 0 && !hub_brew_timer_is_brewing();
+    return atomic_load(&enabled) && deadline && (int32_t)(deadline - now) > 0;
 }
 
 bool gbs_recipe_follow_generation_can_write(uint32_t generation)
@@ -83,9 +88,39 @@ void gbs_recipe_follow_begin(const char *uuid)
     gbs_recipe_follow_cancel();
     if (atomic_fetch_add(&job_generation, 1) == UINT32_MAX) atomic_store(&job_generation, 1);
     strcpy(job_uuid, uuid); command_id[0] = 0; attempted = probe = false;
+    weight_attempts = 0;
+    retry_at_us = 0;
+    memset(&recipe_machine, 0, sizeof(recipe_machine));
     memset(&match, 0, sizeof(match)); bytes = elapsed_ms = 0; last_error = ESP_OK;
     phase = atomic_load(&enabled) ? "waiting" : "disabled";
-    if (atomic_load(&enabled)) atomic_store(&permit_until_ms, (uint32_t)(esp_timer_get_time() / 1000) + 15000);
+    if (atomic_load(&enabled)) atomic_store(&permit_until_ms, (uint32_t)(esp_timer_get_time() / 1000) + RECIPE_WINDOW_MS);
+}
+
+static void submit_matched_weight(void)
+{
+    hub_cloud_snapshot_status_t snapshot;
+    hub_cloud_get_snapshot_status(&snapshot);
+    if (!snapshot.has_cached_snapshot || (!weight_attempts
+        && hub_config_get_machine_selection_identity(&recipe_machine) != ESP_OK)) {
+        phase = "machine_unavailable"; gbs_recipe_follow_cancel(); return;
+    }
+    hub_command_request_t request = {0};
+    gbs_uuid(request.request_id); strcpy(request.expected_serial_number, gbs_config.serial);
+    request.grinder_recipe_generation = atomic_load(&job_generation); request.client_surface = HUB_API_V2_SURFACE_DIAGNOSTIC;
+    request.target = recipe_machine;
+    request.deadline.enforced = true;
+    uint32_t remaining = atomic_load(&permit_until_ms) - (uint32_t)(esp_timer_get_time() / 1000);
+    request.deadline.client_ttl_present = true;
+    request.deadline.client_ttl_ms = remaining < HUB_COMMAND_DEADLINE_MAX_TTL_MS
+        ? remaining : HUB_COMMAND_DEADLINE_MAX_TTL_MS;
+    // Resolve this grind's target against the fresh dashboard in the command's own transaction.
+    request.kind = HUB_COMMAND_QUICK_WEIGHT;
+    request.value.quick_weight.grams = (int)match.grams;
+    hub_command_submission_t submission;
+    ++weight_attempts;
+    if (hub_command_submit(&request, NULL, NULL, &submission) == HUB_COMMAND_ACCEPTED) {
+        strcpy(command_id, request.request_id); phase = "applying";
+    } else { phase = "failed"; last_error = submission.error; gbs_recipe_follow_cancel(); }
 }
 
 void gbs_recipe_follow_tick(bool accepted)
@@ -100,12 +135,32 @@ void gbs_recipe_follow_tick(bool accepted)
     if (command_id[0]) {
         hub_control_result_t result; esp_err_t err;
         if (hub_command_lookup(command_id, &err, &result) == HUB_COMMAND_LOOKUP_COMPLETE) {
+            command_id[0] = 0;
+            if (err != ESP_OK && !result.ok && result.recipe_retryable && !result.late_side_effect_risk &&
+                accepted && weight_attempts < RECIPE_MAX_ATTEMPTS && gbs_recipe_follow_can_write()) {
+                int64_t now = esp_timer_get_time();
+                unsigned delay_ms = weight_attempts == 1 ? 4000 : 8000;
+                int32_t remaining_ms = (int32_t)(atomic_load(&permit_until_ms) - (uint32_t)(now / 1000));
+                if (remaining_ms > (int32_t)(delay_ms + HUB_COMMAND_DEADLINE_QUICK_WEIGHT_WORK_RESERVE_MS)) {
+                    retry_at_us = now + (int64_t)delay_ms * 1000;
+                    return;
+                }
+            }
             last_error = err;
             phase = err == ESP_OK && result.ok ? "applied" :
                 result.late_side_effect_risk || !strcmp(result.error_code, "unknownOutcome") ||
                 !strcmp(result.error_code, "partialApply") ? "unconfirmed" : "failed";
-            command_id[0] = 0; gbs_recipe_follow_cancel();
+            gbs_recipe_follow_cancel();
         }
+        return;
+    }
+    if (retry_at_us) {
+        if (!accepted || !gbs_recipe_follow_can_write()) {
+            retry_at_us = 0; phase = "skipped"; gbs_recipe_follow_cancel(); return;
+        }
+        if (esp_timer_get_time() < retry_at_us || hub_command_interactive_pending()) return;
+        retry_at_us = 0;
+        submit_matched_weight();
         return;
     }
     if (!job_uuid[0] || attempted || (!probe && !accepted)) return;
@@ -120,33 +175,7 @@ void gbs_recipe_follow_tick(bool accepted)
     }
     if (last_error != ESP_OK) { phase = "failed"; gbs_recipe_follow_cancel(); return; }
     if (!gbs_recipe_follow_can_write()) { phase = "skipped"; return; }
-    hub_cloud_snapshot_status_t snapshot;
-    hub_cloud_get_snapshot_status(&snapshot);
-    // Display refreshes may be 10+ minutes apart; guarded commands verify live presets and connectivity before writing.
-    if (!snapshot.has_cached_snapshot || !snapshot.has_complete_bbw) {
-        phase = "machine_unavailable"; gbs_recipe_follow_cancel(); return;
-    }
-    hub_command_request_t request = {0};
-    gbs_uuid(request.request_id); strcpy(request.expected_serial_number, gbs_config.serial);
-    request.grinder_recipe_generation = atomic_load(&job_generation); request.client_surface = HUB_API_V2_SURFACE_DIAGNOSTIC;
-    request.deadline.enforced = true;
-    uint32_t remaining = atomic_load(&permit_until_ms) - (uint32_t)(esp_timer_get_time() / 1000);
-    request.deadline.client_ttl_present = true;
-    request.deadline.client_ttl_ms = remaining < HUB_COMMAND_DEADLINE_MAX_TTL_MS
-        ? remaining : HUB_COMMAND_DEADLINE_MAX_TTL_MS;
-    unsigned dose = snapshot.dose1 == match.grams ? 1 : snapshot.dose2 == match.grams ? 2 : 0;
-    if (dose) {
-        request.kind = HUB_COMMAND_BBW_MODE;
-        snprintf(request.value.bbw_mode.mode, sizeof(request.value.bbw_mode.mode), "Dose%u", dose);
-        request.value.bbw_mode.has_preset_grams = true; request.value.bbw_mode.preset_grams = (int)match.grams;
-    } else {
-        request.kind = HUB_COMMAND_QUICK_WEIGHT;
-        request.value.quick_weight.grams = (int)match.grams; request.value.quick_weight.require_no_stored_match = true;
-    }
-    hub_command_submission_t submission;
-    if (hub_command_submit(&request, NULL, NULL, &submission) == HUB_COMMAND_ACCEPTED) {
-        strcpy(command_id, request.request_id); phase = "applying";
-    } else { phase = "failed"; last_error = submission.error; gbs_recipe_follow_cancel(); }
+    submit_matched_weight();
 }
 
 void gbs_recipe_follow_diagnostics(cJSON *parent)
@@ -162,6 +191,7 @@ void gbs_recipe_follow_diagnostics(cJSON *parent)
     cJSON_AddStringToObject(j, "phase", phase);
     cJSON_AddStringToObject(j, "grind_uuid", job_uuid);
     cJSON_AddNumberToObject(j, "target_grams", match.grams);
+    cJSON_AddNumberToObject(j, "weight_attempts", weight_attempts);
     cJSON_AddNumberToObject(j, "recipe_index", match.recipe_index);
     cJSON_AddNumberToObject(j, "download_bytes", bytes);
     cJSON_AddNumberToObject(j, "elapsed_ms", elapsed_ms);

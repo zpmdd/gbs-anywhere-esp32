@@ -22,6 +22,7 @@ typedef struct {
     int http_status;
     bool request_started;
     int attempts;
+    bool complete_empty_412;
     size_t response_bytes;
     uint32_t first_bytes;
 } hub_cloud_command_attempt_t;
@@ -34,6 +35,7 @@ typedef struct {
     bool request_started;
     bool schedule_changed;
     bool preset_changed;
+    bool recipe_retryable;
     char message[128];
 } hub_cloud_command_result_t;
 

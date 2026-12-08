@@ -242,6 +242,13 @@ static void no_replay(void) {
     esp_http_client_handle_t s=NULL;reset();fresh_get(&s,false);reply(ESP_ERR_HTTP_INCOMPLETE_DATA,200,false,1);
     hub_cloud_command_attempt_t a=run_post(&s,NULL);
     assert(a.err&&a.http_status==200&&a.request_started&&posts==1&&!s);
+    for (unsigned i=0;i<3;++i) {
+        reset();fresh_get(&s,false);
+        reply(i==1?ESP_ERR_HTTP_INCOMPLETE_DATA:0,412,false,i==2?2:0);
+        a=run_post(&s,NULL);
+        assert(a.err&&a.complete_empty_412==(i==0)&&posts==1);
+        cloud_http_session_cleanup(&s);
+    }
     int redirects[]={301,302,303,307,308};
     for(unsigned i=0;i<sizeof(redirects)/sizeof(redirects[0]);i++) {
         reset();fresh_get(&s,false);reply(0,redirects[i],false,2);a=run_post(&s,NULL);

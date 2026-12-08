@@ -14,6 +14,57 @@ BQ27220 battery readings, ES8311 sound and USB CDC. Hardware support remains
 experimental. Build `96c43cd7` completed one sleep/wake and new-cup return;
 repeatability and endurance remain open as detailed below.
 
+## Recipe-weight field comparison
+
+One ESP-Mosaico and one Linea Mini R were used for the December 8, 2026
+comparison. All three named firmware images ran on that same S31. The earlier grinder log had
+matched the correct 35 g target. Failed commands included a Dashboard read
+that prevented any write and HTTP 412 responses on selection or dose writes.
+The empty responses gave no reason for the rejection.
+
+The field comparison used the S31's guarded weight controls. The grinder and
+scale stayed off and no shot was pulled. Separate host tests exercise the
+automatic entry from two successive grinder jobs with different targets,
+including cancellation, a changed machine and a stale preset display.
+
+With the machine online, each run requested **35, 30, 30, 38, 38, 34, 35 and
+35 g**, beginning with A at 35 g and B at 30 g. Each target needed a positive
+command result and a fresh Dashboard read showing the requested weight with B
+preserved. A slot selection was recorded from its command result. With the
+scale off, none of the eight requests on the first revision finished with a
+Dashboard read alone.
+
+| Installed build and test path | Targets verified | Recovery |
+| --- | ---: | --- |
+| `58d8731b` · original guarded controls | 5/8 | Two initial reads returned 412 and one selection returned 412. |
+| `1da653f3` · guarded controls with a short preflight retry | 4/8 | Both reads could reject a request. Selection and paired-weight writes also returned 412. |
+| `94049cc6` · production recipe scheduler on the test host, guarded controls on the S31 and independent online readback | 8/8 | Six targets took one round. Two recovered in the second round, after 16.0 s and 13.0 s. |
+
+The third run used synthetic grinder notifications to drive the same C scheduler
+compiled into the device. Each round went through the S31's normal LAN control
+entry. This entry has its own short preflight retry and the test host supplied
+the grinder event. Real grinder-triggered timing and daily reliability remain
+unmeasured on this build. The median time through command completion in this
+run was 7.68 s, before the separate verification read.
+
+A successful write could initially read back the previous weight. The fixture
+allowed a second verification read and distinguished that lag from a failed
+write. During the intermediate run two verification reads also returned 412.
+A fresh read before any restore write supplied the seventh result. The prior
+preset was reinstated before the eighth request. After the final run a fresh
+online read showed A at 35 g and B at 30 g.
+
+With the machine powered off, manual Cloud requests alternating
+30, 35, 38 and 34 g received a positive first result on 3 of 8 attempts with
+the older build and 7 of 8 with the newer one. Repeating 35 g gave 7 of 8 and
+6 of 8, respectively. When the machine subsequently came online, its Dashboard
+showed A at 34 g even though the last offline command had acknowledged 35 g.
+An offline acknowledgement alone cannot establish the stored weight. Automatic
+grinder jobs require the machine to be online.
+
+These are short runs on one machine. The field images used the installation's existing
+packaging. Public source builds use the standard audio configuration.
+
 ## Hardware and toolchain
 
 Espressif specifies **16 MB PSRAM**, **16 MB SPI NOR flash** and a separate

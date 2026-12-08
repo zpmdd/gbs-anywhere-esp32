@@ -141,6 +141,7 @@ static void pipeline_and_bounds(void)
     cJSON *first=cJSON_GetArrayItem(http,0);assert(field(first,"connectMs")->valuedouble==0.3);
     assert(field(first,"headersSentMs")->valuedouble==0.7&&field(first,"firstResponseMs")->valuedouble==1.2);
     assert(field(first,"performMs")->valuedouble==1.8&&cJSON_IsFalse(field(first,"connectionClose")));
+    assert(cJSON_IsNumber(field(first,"responseBytes")));
     assert(cJSON_IsFalse(field(first,"reusedHandle"))&&field(first,"connectionEvents")->valueint==1);
     cJSON *unobserved=cJSON_GetArrayItem(http,1);
     assert(cJSON_IsNull(field(unobserved,"connectMs"))&&cJSON_IsFalse(field(unobserved,"reusedHandle")));
@@ -154,7 +155,7 @@ static void pipeline_and_bounds(void)
     completed_timing.http_count=UINT32_MAX;
     for(unsigned i=0;i<CLOUD_TIMING_HTTP_CAPACITY;++i) {
         cloud_http_timing_t *h=&completed_timing.http[i];h->sign_us=h->internal_free_before=h->internal_largest_before=UINT32_MAX;
-        h->connect_us=h->headers_us=h->first_response_us=h->init_us=h->perform_us=h->finish_us=INT32_MAX;h->status=INT_MAX;h->error=ESP_FAIL;
+        h->connect_us=h->headers_us=h->first_response_us=h->init_us=h->perform_us=h->finish_us=INT32_MAX;h->status=INT_MAX;h->error=ESP_FAIL;h->response_bytes=UINT32_MAX;
         h->connection_events=UINT32_MAX;h->reused_handle=false;
     }
     for(unsigned i=0;i<READONLY_DIAG_COUNT;++i)readonly_http_diags[i]=(readonly_http_diag_t){.err=ESP_FAIL,.status_code=INT_MAX,.duration_ms=INT_MAX,.response_bytes=SIZE_MAX,.first_bytes=UINT32_MAX,.free_heap=UINT32_MAX,.internal_largest=UINT32_MAX,.attempts=UINT32_MAX};

@@ -86,7 +86,7 @@ PRESET = r'''
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct { bool dose1_set,dose2_set; double dose1,dose2; bool connected; } cloud_snapshot_t;
+typedef struct { bool dose1_set,dose2_set; double dose1,dose2; bool connected,bbw_doses_invalid,machine_brewing; char bbw_mode[20]; } cloud_snapshot_t;
 typedef void *esp_http_client_handle_t;
 static cloud_snapshot_t fresh;
 static bool locked,automatic;
@@ -98,12 +98,16 @@ static bool bbw_mode_is_valid(const char *m) { return !strcmp(m,"Dose1")||!strcm
 static void set_command_result(hub_cloud_command_result_t *r,bool ok,int64_t t,const char *m) { (void)t;(void)m;r->ok=ok; }
 static esp_err_t ensure_cloud_controls_ready_or_fail(hub_cloud_command_result_t *r,int64_t t) { (void)r;(void)t;return ESP_OK; }
 static bool hub_command_requires_online_machine(void) { return automatic; }
+static bool hub_command_side_effect_allowed(void) { return true; }
+static void cloud_command_failure_message(char *out,size_t len,const char *label,esp_err_t e,const hub_cloud_command_attempt_t *a) {
+    (void)e;(void)a;snprintf(out,len,"%s failed",label);
+}
 static void restore_offline_bbw_doses(cloud_snapshot_t *current) { assert(current); } // Covered by test_cloud_quick_weight.py.
 static bool publish_control_bbw_snapshot(const cloud_snapshot_t *observed) { (void)observed;return true; }
 static esp_err_t cloud_command_io_lock(const hub_command_deadline_t *d,uint32_t reserve) { (void)d;(void)reserve;assert(!locked);locked=!lock_error;return lock_error; }
 static void cloud_command_io_unlock(void) { assert(locked);locked=false; }
 static void cloud_http_session_cleanup(esp_http_client_handle_t *session) { assert(locked&&session);*session=NULL; }
-static esp_err_t read_control_snapshot_locked(const hub_command_deadline_t *d,uint32_t reserve,cloud_snapshot_t *out,esp_http_client_handle_t *session) { (void)d;(void)reserve;assert(locked&&session);++reads;*out=fresh;return read_error; }
+static esp_err_t read_control_snapshot_locked(const hub_command_deadline_t *d,uint32_t reserve,cloud_snapshot_t *out,esp_http_client_handle_t *session,bool retry_empty_412,bool *empty) { (void)empty;(void)d;(void)reserve;(void)retry_empty_412;assert(locked&&session);++reads;*out=fresh;return read_error; }
 static hub_cloud_command_attempt_t execute_command_with_auth_locked(const char *name,const char *body,const hub_command_deadline_t *d,uint32_t reserve,esp_http_client_handle_t *session) {
     (void)session;
     (void)d;(void)reserve;assert(locked&&strstr(name,"ChangeMode")&&strstr(body,"mode"));++posts;
@@ -114,12 +118,12 @@ static hub_cloud_command_attempt_t execute_setting_command_with_auth(const char 
 }
 static void schedule_command_auth_recovery(const hub_cloud_command_attempt_t *a) { (void)a;assert(!locked); }
 static void set_command_attempt(hub_cloud_command_result_t *r,const hub_cloud_command_attempt_t *a) { r->request_started=a->request_started; }
-static void update_snapshot_bbw_mode(const char *mode) { (void)mode;assert(!locked);++updates; }
+static void update_snapshot_bbw_mode(const char *mode) { (void)mode;++updates; }
 /* FUNCTIONS */
 int main(void) {
     hub_cloud_command_result_t result;
     for(int scenario=0;scenario<10;++scenario) {
-        fresh=(cloud_snapshot_t){true,true,30,40,true};read_error=lock_error=0;reads=posts=updates=0;automatic=scenario>=8;
+        fresh=(cloud_snapshot_t){.dose1_set=true,.dose2_set=true,.dose1=30,.dose2=40,.connected=true};read_error=lock_error=0;reads=posts=updates=0;automatic=scenario>=8;
         if(scenario==1)fresh.dose1=31;
         if(scenario==2)fresh.dose1_set=false;
         if(scenario==3)fresh.dose2=NAN;
@@ -133,7 +137,7 @@ int main(void) {
         assert(!locked&&reads==(scenario!=7)&&posts==expected&&updates==posts);
         assert((error==ESP_OK)==expected&&result.ok==expected&&result.preset_changed==(scenario==1));
     }
-    automatic=false;lock_error=read_error=0;fresh=(cloud_snapshot_t){true,true,30,40,false};
+    automatic=false;lock_error=read_error=0;fresh=(cloud_snapshot_t){.dose1_set=true,.dose2_set=true,.dose1=30,.dose2=40};
     posts=0;
     assert(hub_cloud_set_bbw_mode_checked_with_deadline("Dose1",30,false,NULL,0,&result)==ESP_OK&&posts==1);
     for(int grams=30;grams<=50;grams+=10) {
@@ -252,6 +256,7 @@ struct cJSON { int unused; };
 static int calls,scenario,invalidations,publishes;
 static int64_t clock_ms;
 static bool rebound;
+static bool hub_command_side_effect_allowed(void) { return !rebound && scenario!=13; }
 static int64_t esp_timer_get_time(void) { return clock_ms*1000; }
 static void vTaskDelay(unsigned ms) { clock_ms+=ms; }
 static void *heap_caps_calloc(size_t n,size_t s,int caps) { (void)caps;return calloc(n,s); }
@@ -278,25 +283,32 @@ static esp_err_t cloud_http_request_no_retry(const char *url,int method,const in
     if(scenario==6)rebound=true;
     if(scenario==3) { *status=401;return ESP_OK; }
     if(scenario==5)return ESP_ERR_NO_MEM;
+    if (scenario>=8 && (calls==1 || scenario==9)) {
+        *status=scenario==12?403:412;
+        if(scenario==10) { r->data=malloc(3);strcpy(r->data,"{}");r->len=2; }
+        return ESP_OK;
+    }
     if((scenario==1&&calls==1)||scenario==2||scenario==4||scenario==6)return scenario==2?ESP_ERR_HTTP_FETCH_HEADER:ESP_ERR_HTTP_CONNECT;
     r->data=malloc(3);strcpy(r->data,"{}");r->len=2;*status=200;return ESP_OK;
 }
 /* FUNCTIONS */
 int main(void) {
-    for(scenario=0;scenario<8;++scenario) {
+    for(scenario=0;scenario<15;++scenario) {
         calls=invalidations=publishes=0;rebound=false;clock_ms=1000;
-        hub_command_deadline_t d={.enforced=true,.client_ttl_present=true,.client_ttl_ms=scenario==4?3000:8000};
+        hub_command_deadline_t d={.enforced=true,.client_ttl_present=true,.client_ttl_ms=scenario==4||scenario==14?3000:8000};
         assert(hub_command_deadline_accept(&d,clock_ms));
         cloud_snapshot_t out;
-        esp_err_t error=read_control_snapshot_locked(&d,0,&out,NULL);
-        assert(calls==((scenario==1||scenario==2)?2:1));
-        assert((error==ESP_OK)==(scenario<2));
-        assert(out.parsed==(scenario<2)&&invalidations==(scenario==3));
-        assert(publishes==(scenario<2));
+        bool rejected=false;
+        esp_err_t error=read_control_snapshot_locked(&d,0,&out,NULL,scenario!=11,&rejected);
+        assert(rejected==(scenario==9||scenario==11||scenario==14));
+        assert(calls==((scenario==1||scenario==2||scenario==8||scenario==9)?2:1));
+        bool ok=scenario<2||scenario==8;
+        assert((error==ESP_OK)==ok && out.parsed==ok && publishes==ok);
+        assert(invalidations==(scenario==3||scenario==12));
         assert(clock_ms<d.deadline_at_ms);
     }
     calls=0;cloud_snapshot_t out;
-    assert(read_control_snapshot_locked(NULL,UINT32_MAX,&out,NULL)==ESP_ERR_INVALID_STATE&&calls==0);
+    assert(read_control_snapshot_locked(NULL,UINT32_MAX,&out,NULL,true,NULL)==ESP_ERR_INVALID_STATE&&calls==0);
     return 0;
 }
 '''
@@ -582,11 +594,11 @@ def main():
         json_dir=cjson_source_dir()
         compile_run(directory,'dashboard',DASHBOARD.replace('/* TYPES */',types).replace('/* FUNCTIONS */','\n'.join(pieces)),['-I',json_dir,json_dir/'cJSON.c','-Wno-deprecated-declarations'])
         pieces=[]
-        for name in ['control_decimal_value_is_valid','hub_cloud_set_bbw_mode_checked_with_deadline']:
+        for name in ['control_decimal_value_is_valid','bbw_readback_matches','select_bbw_mode_locked','hub_cloud_set_bbw_mode_checked_with_deadline']:
             signature=re.search(r'(?:static )?(?:bool|esp_err_t) '+name+r'\([^;{]*\)\s*\{',cloud)
             assert signature
             pieces.append(signature.group()+function_body(cloud,name)+'}')
-        compile_run(directory,'preset',PRESET.replace('/* FUNCTIONS */','\n'.join(pieces)))
+        compile_run(directory,'preset',PRESET.replace('/* FUNCTIONS */','\n'.join(pieces)),[ROOT/'main/hub_command_deadline.c'])
         name='read_control_snapshot_locked'
         signature=re.search(r'static esp_err_t '+name+r'\([^;{]*\)\s*\{',cloud)
         compile_run(directory,'control_read',CONTROL_READ.replace('/* FUNCTIONS */',signature.group()+function_body(cloud,name)+'}'),[ROOT/'main/hub_command_deadline.c'])

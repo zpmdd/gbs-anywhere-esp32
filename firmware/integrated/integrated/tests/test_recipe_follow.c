@@ -5,12 +5,14 @@ gbs_config_t gbs_config;
 static int64_t now_us;
 static bool brewing, interactive, download_fail, download_busy, cancel_during_download, completed;
 static unsigned downloads, commands;
+static unsigned recipe_grams = 30;
 static uint8_t saved_follow=1;
 static hub_cloud_snapshot_status_t snapshot;
 static hub_command_request_t captured;
 static esp_err_t completion_error;
 static hub_control_result_t completion_result;
 static const char *ID = "11111111-1111-4111-8111-111111111111";
+static const char *NEXT_ID = "33333333-3333-4333-8333-333333333333";
 int64_t esp_timer_get_time(void) { return now_us; }
 const char *esp_err_to_name(esp_err_t err) { return err ? "error" : "ESP_OK"; }
 SemaphoreHandle_t xSemaphoreCreateMutex(void) { return (void *)1; }
@@ -27,18 +29,21 @@ bool hub_grinder_begin_maintenance(void) { return true; }
 void hub_grinder_end_maintenance(void) {}
 bool hub_grinder_begin_recipe_probe(void) { return true; }
 void hub_grinder_end_recipe_probe(void) {}
+esp_err_t hub_config_get_machine_selection_identity(hub_machine_selection_identity_t *out) {
+    strcpy(out->serial_number, gbs_config.serial); out->generation=7; return ESP_OK;
+}
 bool hub_brew_timer_is_brewing(void) { return brewing; }
 bool hub_command_interactive_pending(void) { return interactive; }
 void hub_cloud_get_snapshot_status(hub_cloud_snapshot_status_t *out) { *out = snapshot; }
 void gbs_uuid(char out[37]) { strcpy(out, "22222222-2222-4222-8222-222222222222"); }
 esp_err_t gbs_grinder_recipe(const char *uuid, gbs_recipe_match_t *out, unsigned *length, unsigned *time)
 {
-    assert(!strcmp(uuid, ID));
+    assert(!strcmp(uuid, ID) || !strcmp(uuid, NEXT_ID));
     if (download_busy) return ESP_ERR_NOT_FINISHED;
     ++downloads; *length = 37000; *time = 1000;
     if (cancel_during_download) gbs_recipe_follow_cancel();
     if (download_fail) return ESP_FAIL;
-    out->grams = 30; return ESP_OK;
+    out->grams = recipe_grams; return ESP_OK;
 }
 hub_command_submit_status_t hub_command_submit(const hub_command_request_t *r, hub_command_completion_fn f, void *ctx, hub_command_submission_t *out)
 {
@@ -80,15 +85,20 @@ int main(void)
     cold_boot(); // Restoring an enabled preference alone cannot submit a weight.
     reset(); gbs_recipe_follow_tick(false); assert(!downloads && !commands);
     gbs_recipe_follow_tick(true); assert(downloads == 1 && commands == 1);
-    assert(captured.grinder_recipe_generation && captured.deadline.enforced && captured.kind == HUB_COMMAND_BBW_MODE);
+    assert(captured.grinder_recipe_generation && captured.deadline.enforced && captured.kind == HUB_COMMAND_QUICK_WEIGHT);
     assert(captured.deadline.client_ttl_present && captured.deadline.client_ttl_ms == 12000);
-    assert(!strcmp(captured.value.bbw_mode.mode, "Dose2") && captured.value.bbw_mode.preset_grams == 30);
+    assert(captured.value.quick_weight.grams == 30 && !captured.value.quick_weight.require_no_stored_match);
     assert(!strcmp(captured.expected_serial_number, gbs_config.serial));
     gbs_recipe_follow_tick(true); assert(downloads == 1 && commands == 1);
     completed = true; gbs_recipe_follow_tick(true); assert(!strcmp(phase, "applied"));
     gbs_recipe_follow_tick(true); assert(downloads == 1 && commands == 1);
+    uint32_t first_generation = captured.grinder_recipe_generation;
+    gbs_recipe_follow_begin(NEXT_ID); recipe_grams = 43; gbs_recipe_follow_tick(true);
+    assert(commands == 2 && downloads == 2 && captured.value.quick_weight.grams == 43);
+    assert(!gbs_recipe_follow_generation_can_write(first_generation));
+    recipe_grams = 30;
     reset(); snapshot.dose2 = 40; gbs_recipe_follow_tick(true);
-    assert(captured.kind == HUB_COMMAND_QUICK_WEIGHT && captured.value.quick_weight.require_no_stored_match && captured.value.quick_weight.grams == 30);
+    assert(captured.kind == HUB_COMMAND_QUICK_WEIGHT && !captured.value.quick_weight.require_no_stored_match && captured.value.quick_weight.grams == 30);
     assert(captured.deadline.client_ttl_ms == 12000);
     cold_boot(); // A pre-cut pending quick-weight and its permit are not persisted or replayed.
     gbs_recipe_follow_begin(ID); gbs_recipe_follow_tick(true);
@@ -100,20 +110,46 @@ int main(void)
     gbs_recipe_follow_begin(ID); gbs_recipe_follow_tick(true); assert(!downloads&&!commands);
     reset(); brewing = true; gbs_recipe_follow_tick(true); assert(!commands && !downloads);
     reset(); interactive = true; gbs_recipe_follow_tick(true); assert(!commands && !downloads);
-    interactive = false; now_us += 16000000; gbs_recipe_follow_tick(true); assert(!commands && !downloads);
+    interactive = false; now_us += 46000000; gbs_recipe_follow_tick(true); assert(!commands && !downloads);
     reset(); download_busy = true; gbs_recipe_follow_tick(true); assert(!commands && !downloads);
-    download_busy = false; now_us += 9000000; gbs_recipe_follow_tick(true);
-    assert(downloads == 1 && commands == 1 && captured.deadline.client_ttl_ms == 6000);
+    download_busy = false; now_us += 36000000; gbs_recipe_follow_tick(true);
+    assert(downloads == 1 && commands == 1 && captured.deadline.client_ttl_ms == 9000);
     reset(); gbs_recipe_follow_cancel(); gbs_recipe_follow_tick(true); assert(!commands && !downloads);
     reset(); cancel_during_download = true; gbs_recipe_follow_tick(true); assert(downloads == 1 && !commands);
     reset(); download_fail = true; gbs_recipe_follow_tick(true); gbs_recipe_follow_tick(true); assert(downloads == 1 && !commands);
     reset(); snapshot.is_ready = snapshot.has_cached_snapshot = false; gbs_recipe_follow_tick(true); assert(downloads == 1 && !commands);
-    reset(); snapshot.is_ready = snapshot.has_complete_bbw = false; gbs_recipe_follow_tick(true); assert(downloads == 1 && !commands);
+    reset(); snapshot.is_ready = snapshot.has_complete_bbw = false; gbs_recipe_follow_tick(true); assert(downloads == 1 && commands == 1);
     // Idle display snapshots may be old; the guarded command must read current presets before writing.
     reset(); now_us = 600000000; snapshot.is_ready = false;
     gbs_recipe_follow_begin(ID); gbs_recipe_follow_tick(true);
     assert(downloads == 1 && commands == 1 && captured.grinder_recipe_generation &&
-           captured.value.bbw_mode.has_preset_grams && captured.value.bbw_mode.preset_grams == 30);
+           captured.kind == HUB_COMMAND_QUICK_WEIGHT && captured.value.quick_weight.grams == 30);
+    // Re-evaluate the same target at 4 s and 8 s without blocking or downloading the grinder log again.
+    reset();gbs_recipe_follow_tick(true);
+    completion_error=ESP_ERR_INVALID_RESPONSE;completion_result=(hub_control_result_t){.recipe_retryable=true};
+    completed=true;gbs_recipe_follow_tick(true);
+    now_us+=3999000;gbs_recipe_follow_tick(true);assert(commands==1&&downloads==1);
+    now_us+=1000;gbs_recipe_follow_tick(true);assert(commands==2&&captured.value.quick_weight.grams==30);
+    assert(captured.target.generation==7);
+    gbs_recipe_follow_tick(true);now_us+=7999000;gbs_recipe_follow_tick(true);assert(commands==2);
+    now_us+=1000;gbs_recipe_follow_tick(true);assert(commands==3&&downloads==1);
+    gbs_recipe_follow_tick(true);now_us+=9000000;gbs_recipe_follow_tick(true);
+    assert(commands==3&&!strcmp(phase,"failed"));
+    for(unsigned stop=0;stop<5;++stop) {
+        reset();gbs_recipe_follow_tick(true);completed=true;completion_error=ESP_ERR_INVALID_RESPONSE;
+        completion_result=(hub_control_result_t){.recipe_retryable=true,.late_side_effect_risk=stop==4};
+        gbs_recipe_follow_tick(true);
+        if(stop==0)gbs_recipe_follow_cancel();
+        if(stop==1)brewing=true;
+        if(stop==2)now_us+=46000000;
+        now_us+=4000000;gbs_recipe_follow_tick(stop!=3);
+        brewing=false;gbs_recipe_follow_tick(true);assert(commands==1&&downloads==1);
+    }
+    reset();gbs_recipe_follow_tick(true);completed=true;completion_error=ESP_ERR_INVALID_RESPONSE;
+    completion_result=(hub_control_result_t){.recipe_retryable=true};gbs_recipe_follow_tick(true);
+    now_us+=4000000;gbs_recipe_follow_tick(true);completion_error=ESP_OK;
+    completion_result=(hub_control_result_t){.ok=true};gbs_recipe_follow_tick(true);
+    assert(commands==2&&downloads==1&&!strcmp(phase,"applied"));
     reset(); assert(hub_grinder_probe_recipe(ID)); gbs_recipe_follow_tick(false);
     assert(downloads == 1 && !commands && !strcmp(phase, "probe_matched"));
     reset(); gbs_recipe_follow_tick(true); completed = true; completion_error = ESP_FAIL;

@@ -198,12 +198,34 @@ ZIP sizes/CRC, streams the CSV and uniquely matches the task's `grind_uuid`,
 successful grind and GbS-enabled row before using `recipe_brew_weight` (mg).
 It does not use the last row, a hardcoded handle map or an external database.
 
-The matched target reuses an existing equal-weight Dose if possible; otherwise
-it uses the guarded quick-weight path. A fresh Dashboard read checks preset
-identity and machine availability before writing. Manual weight changes cancel
-automatic work. The write window is the first 15 seconds of the task, with at
-most 12 seconds per command; the 180-second countdown waits for the shot result.
-Unknown outcomes are not automatically replayed.
+The recipe target may change on every grind. The bridge accepts whole grams
+from 1 to 200. After matching the grind, it reads the selected machine's
+Dashboard under the same command lock it uses for the write. It selects Dose A
+or B when its stored weight matches the target. If both match, an explicitly
+active dose takes priority. If neither matches, it selects A and updates its
+weight, carrying B's exact value into the paired write. An explicit, fresh
+online reading of the active dose can save the selection write. If that dose
+already holds the target, one read can finish the operation. A generic or
+missing mode still requires a selection write.
+
+The first attempt starts as soon as the grinder log matches. After a complete
+HTTP 412 with an empty body, the automatic worker can wait four seconds for a
+second attempt, then eight seconds for a third. The waits release the command
+queue and Cloud lock. Each attempt reads both presets again and uses the
+original grind's target. The total window is 45 seconds from the start of the
+task, with at most 12 seconds per command. The grinder log is downloaded once.
+
+A rejected selection or dose write first triggers an online readback. The
+operation can finish immediately if the machine reports the requested active
+slot and both expected weights. A further attempt is allowed after a confirmed
+empty 412 if the readback shows the expected starting or target weights, or if
+that read also returns an empty 412. Conflicting weights, explicit service
+errors, and a lost response after sending a write stop automatic recovery.
+Manual weight control, a replacement grind, a changed machine binding or
+observed extraction cancels the old operation. Manual guarded weight controls
+retain one short retry on an empty preflight 412. Diagnostics report
+`recipe_follow.weight_attempts` and the HTTP status and response size per step.
+[S31 field comparison](MOSAICO.md#recipe-weight-field-comparison)
 
 Touchscreen smart weights and automatic recipe weights explicitly request the
 12-second network margin and return as soon as they finish. Clients that omit
@@ -227,10 +249,10 @@ Guarded BBW mode, dose and paired prebrew settings reuse one HTTPS client for
 their fresh Dashboard read and following write, within the existing command
 lock. Each request has a new signature and the existing deadline; the client
 is released before unlocking. Background reads, authentication and unrelated
-controls retain their existing connection policy. Scoped requests do not
-follow redirects or retry authentication internally. Only the existing
-connect-before-write failure may retry; ambiguous writes are never replayed.
-Scale connection state remains independent of manual Cloud weight settings.
+controls retain their existing connection policy. Scoped requests use one
+authenticated session. A connection failure before sending a write retains its
+existing retry. A transport failure after sending a write leaves delivery unknown. Scale connection state
+remains independent of manual Cloud weight settings.
 
 Periodic idle coffee-record reads yield while interactive commands are pending
 and for ten seconds after a manual interactive command finishes. The original

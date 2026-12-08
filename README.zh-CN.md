@@ -2,6 +2,9 @@
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
+> **S31 recipe weights (2026-12-08).** Each new grind checks the machine's current
+> A/B presets against that recipe's target. [What changed and field results](docs/MOSAICO.md#recipe-weight-field-comparison)
+>
 > **S31 update (2026-11-01):** build `96c43cd7` passed physical sleep/wake
 > readiness and one real 20 g recipe-follow cup, with acknowledged 19.4 g / 38.148 s
 > feedback. See [recovery screens](docs/GALLERY.md#s31-wake-recovery--480--480)

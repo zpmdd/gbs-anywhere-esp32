@@ -485,7 +485,7 @@ static bool cloud_command_outcome_is_unknown(
     // Match phone Cloud: only a completed authorization rejection proves no apply.
     const bool rejected = error == ESP_ERR_INVALID_RESPONSE
         && (result->http_status == 401 || result->http_status == 403);
-    return result->request_started && !result->ok && !rejected;
+    return result->request_started && !result->ok && !rejected && !result->recipe_retryable;
 }
 
 static esp_err_t finish_ble_first_result(
@@ -770,6 +770,7 @@ esp_err_t hub_control_execute_quick_weight_checked_with_deadline(
         set_ble_diagnostics(result, false, NULL, "");
         set_cloud_diagnostics(result, true, &mode_result);
         const bool unknown_outcome = cloud_command_outcome_is_unknown(mode_err, &mode_result);
+        result->recipe_retryable = mode_result.recipe_retryable;
         result->state_confirmation_pending = unknown_outcome;
         result->late_side_effect_risk = unknown_outcome;
         if (mode_result.preset_changed) {
@@ -836,6 +837,7 @@ esp_err_t hub_control_execute_quick_weight_checked_with_deadline(
     result->cloud_attempted = true;
     result->cloud_duration_ms = mode_result.duration_ms + dose_result.duration_ms;
     result->upstream_attempts = mode_result.upstream_attempts + dose_result.upstream_attempts;
+    result->recipe_retryable = dose_result.recipe_retryable;
     result->state_confirmation_pending = unknown_outcome;
     result->late_side_effect_risk = unknown_outcome;
     if (partial_apply) {

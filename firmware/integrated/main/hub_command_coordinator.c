@@ -866,11 +866,10 @@ hub_command_submit_status_t hub_command_submit(
         );
         return submission->status;
     }
-    if (item.request.expected_serial_number[0] != '\0'
-        && strcmp(
-            item.request.expected_serial_number,
-            item.request.target.serial_number
-        ) != 0) {
+    if ((item.request.expected_serial_number[0] != '\0'
+            && strcmp(item.request.expected_serial_number, item.request.target.serial_number) != 0)
+        || (request->grinder_recipe_generation && request->target.generation
+            && request->target.generation != item.request.target.generation)) {
         populate_rejection_result(
             submission,
             HUB_COMMAND_CONFLICT,

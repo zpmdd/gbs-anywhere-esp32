@@ -916,6 +916,12 @@ static void test_explicit_machine_target_mismatch_fails_closed(void)
                  "command for a different explicit machine target did not fail closed");
     require_true(strcmp(submission.result.error_code, "machineTargetMismatch") == 0,
                  "explicit target mismatch did not expose an error code");
+    snprintf(command.expected_serial_number,sizeof(command.expected_serial_number),"%s",fake_identity.serial_number);
+    command.grinder_recipe_generation=1;
+    command.target.generation=fake_identity.generation+1;
+    require_true(hub_command_submit(&command,NULL,NULL,&submission)==HUB_COMMAND_CONFLICT,
+        "retry cannot use a new generation of the same machine");
+
     require_true(submission.result.response_http_status == 409,
                  "explicit target mismatch did not map to HTTP 409");
     require_true(executor_calls == 0, "mismatched explicit target executed");

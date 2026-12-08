@@ -80,7 +80,7 @@ observations, not an exhaustive peak or endurance measurement.
 The implementation caps ZIP input at 1 MiB and decompressed CSV at 2 MiB, uses a
 32 KiB PSRAM inflate window, verifies CRC and accepts only a unique successful,
 GbS-enabled row with a whole-gram target in 1..200 g. It reads once per fresh
-accepted task. Writes retain a 15-second task permit, at most 8-second command
+accepted task. On that build, writes used a 15-second task permit, at most 8-second command
 deadline, manual cancellation and no replay on ambiguous outcomes.
 
 ## Exact source-build identity
@@ -111,3 +111,5 @@ records the original automatic-follow milestone and its limitations.
 4. Integrated headless hardware, E80 and other boards/firmware versions.
 5. Scale-off selection retained at scale power-on, complete client agreement,
    physical schedule edit/readback and production security gates.
+
+For the current S31 retry window and its measured limits, see the [recipe-weight comparison](MOSAICO.md#recipe-weight-field-comparison).

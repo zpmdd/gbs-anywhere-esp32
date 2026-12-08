@@ -1,11 +1,19 @@
 # Development progress
 
-Updated 2026-11-01. The integrated firmware now has an ESP-Mosaico ESP32-S31
+Updated 2026-12-08. The integrated firmware now has an ESP-Mosaico ESP32-S31
 profile alongside the existing S3 profiles. Current development is on
 [`codex/s31-mosaico-port`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port);
 `main` and the older AMOLED branch retain their recorded scopes. All variants
 remain experimental. The results below distinguish local checks, named field
 builds and the remaining hardware gates.
+
+## S31 recipe-weight controls (2026-12-08)
+
+Build `94049cc6` resolves the current grinder recipe against both machine
+presets and allows delayed retries during puck preparation. The test host
+ran the production scheduler against the S31's guarded controls. All eight
+requested weights passed online verification with the scale off. The next hardware gate is
+a new grinder-triggered shot on this build. [Field comparison](MOSAICO.md#recipe-weight-field-comparison)
 
 ## S31 wake readiness and real-cup return (2026-11-01)
 

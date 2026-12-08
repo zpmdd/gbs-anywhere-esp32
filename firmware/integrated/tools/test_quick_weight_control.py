@@ -48,7 +48,7 @@ HARNESS = r"""
 #include <stdlib.h>
 #include <string.h>
 
-static bool mode_request_started;
+static bool mode_request_started, retryable_mode, retryable_dose;
 static esp_err_t mode_cloud_error;
 static esp_err_t dose_cloud_error = ESP_FAIL;
 static int dose_http_status = 503;
@@ -129,6 +129,7 @@ esp_err_t hub_cloud_set_bbw_dose(const char *dose, int grams, hub_cloud_command_
     result->duration_ms = 17;
     result->upstream_attempts = 1;
     result->http_status = dose_http_status;
+    result->recipe_retryable = retryable_dose;
     result->request_started = true;
     snprintf(result->message, sizeof(result->message), "Dose1 update failed.");
     return dose_cloud_error;
@@ -179,6 +180,7 @@ esp_err_t hub_cloud_set_quick_weight_with_deadline(
     memset(dose,0,sizeof(*dose));
     if(guarded) return hub_cloud_set_bbw_mode_checked_with_deadline("Dose1",grams,true,deadline,3000,mode);
     esp_err_t error=hub_cloud_set_bbw_mode_with_deadline("Dose1",deadline,3000,mode);
+    mode->recipe_retryable=retryable_mode;
     if(error!=ESP_OK)return error;
     if(!hub_command_deadline_can_start_step(deadline,fake_now_ms,3000))return ESP_ERR_TIMEOUT;
     return hub_cloud_set_bbw_dose_with_deadline("dose1",grams,deadline,0,dose);
@@ -554,6 +556,18 @@ int main(void)
     test_unknown_mode_never_starts_dose();
     test_unknown_dose_after_mode_remains_partial_with_late_risk();
     test_v2_unconfirmed_dose_without_mode_side_effect_is_unknown();
+    for (int dose=0;dose<2;++dose) {
+        reset_deadline_test_state();mode_request_started=true;
+        retryable_mode=!dose;retryable_dose=dose;
+        mode_cloud_error=dose?ESP_OK:ESP_ERR_INVALID_RESPONSE;
+        dose_cloud_error=ESP_ERR_INVALID_RESPONSE;dose_http_status=412;
+        hub_command_deadline_t deadline=accepted_deadline(12000);
+        hub_control_result_t result={0};
+        require_true(hub_control_execute_quick_weight_with_deadline(30,&deadline,&result)!=ESP_OK &&
+            result.recipe_retryable && !result.ok && !result.late_side_effect_risk,
+            "a complete weight rejection must reach the recipe scheduler");
+    }
+    retryable_mode=retryable_dose=false;
     return 0;
 }
 """

@@ -214,7 +214,7 @@ typedef enum {
 typedef struct {
     int method, status, error, connection_close;
     bool reused_handle;
-    uint32_t connection_events;
+    uint32_t connection_events, response_bytes;
     int32_t connect_us, headers_us, first_response_us;
     uint32_t sign_us, internal_free_before, internal_largest_before;
     int32_t init_us, perform_us, finish_us;
@@ -1466,6 +1466,7 @@ complete:
     }
     if (session) *session = client;
     context.timing.error = err;
+    context.timing.response_bytes = response ? response->len : 0;
     if (cloud_timing_owned()) {
         unsigned index = command_timing.http_count++;
         if (index < CLOUD_TIMING_HTTP_CAPACITY) command_timing.http[index] = context.timing;
@@ -2139,6 +2140,7 @@ static hub_cloud_command_attempt_t cloud_execute_url(
             &attempt.http_status,
             request_timeout_ms, session, session ? &performed : NULL
         );
+        attempt.complete_empty_412 = attempt.err == ESP_OK && attempt.http_status == 412 && response.len == 0;
         attempt.response_bytes = response.len;
         attempt.first_bytes = http_response_first_bytes(&response);
         attempt.attempts = connect_attempt + (session && !performed ? 0 : 1);
@@ -4539,9 +4541,12 @@ static esp_err_t read_control_snapshot_locked(
     const hub_command_deadline_t *deadline,
     uint32_t reserve_after_ms,
     cloud_snapshot_t *out,
-    esp_http_client_handle_t *session
+    esp_http_client_handle_t *session,
+    bool retry_empty_412,
+    bool *complete_empty_412
 )
 {
+    if (complete_empty_412) *complete_empty_412 = false;
     int64_t started_us = esp_timer_get_time();
     hub_machine_selection_identity_t target = {0};
     if (out == NULL || !active_command_target(&target)
@@ -4589,17 +4594,21 @@ static esp_err_t read_control_snapshot_locked(
                 &response, &status_code, timeout_ms, session, NULL
             );
         }
-        if (attempt || !cloud_http_retryable_error(err) ||
-            !hub_command_deadline_can_start_step(deadline, esp_timer_get_time() / 1000 + 250,
+        bool empty_412 = retry_empty_412 && err == ESP_OK && status_code == 412 && response.len == 0;
+        const unsigned delay_ms = empty_412 ? 750 : 250;
+        if (attempt || (!empty_412 && !cloud_http_retryable_error(err)) ||
+            !hub_command_deadline_can_start_step(deadline, esp_timer_get_time() / 1000 + delay_ms,
                 reserve_after_ms + 2 * HUB_COMMAND_DEADLINE_CLOUD_MIN_START_RESERVE_MS)) break;
-        // Retry only the fresh GET; no business command has been sent yet.
+        // Repeat the read only. A 412 carrying a vendor error is returned to the caller.
         hub_http_response_reset(&response);
         int64_t retry_started = esp_timer_get_time();
-        vTaskDelay(pdMS_TO_TICKS(250));
+        vTaskDelay(pdMS_TO_TICKS(delay_ms));
         cloud_timing_add(TIMING_RETRY, retry_started);
-        err = hub_config_machine_selection_matches(&target) ? ESP_OK : ESP_ERR_INVALID_STATE;
+        err = hub_config_machine_selection_matches(&target) && hub_command_side_effect_allowed()
+            ? ESP_OK : ESP_ERR_INVALID_STATE;
     }
     int64_t parse_started = esp_timer_get_time();
+    if (complete_empty_412) *complete_empty_412 = err == ESP_OK && status_code == 412 && response.len == 0;
     if (status_code == 401 || status_code == 403) {
         invalidate_cached_tokens();
     }
@@ -4701,7 +4710,7 @@ esp_err_t hub_cloud_set_bbw_dose_with_deadline(
     }
     esp_http_client_handle_t session = NULL;
     cloud_snapshot_t current_snapshot = {0};
-    esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current_snapshot, &session);
+    esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current_snapshot, &session, true, NULL);
     if (read_err != ESP_OK) {
         cloud_http_session_cleanup(&session);
         cloud_command_io_unlock();
@@ -4781,6 +4790,68 @@ static bool publish_control_bbw_snapshot(const cloud_snapshot_t *observed)
     return matches;
 }
 
+static bool bbw_readback_matches(const hub_cloud_command_attempt_t *attempt, const cloud_snapshot_t *before,
+    const char *mode, double dose1, const hub_command_deadline_t *deadline, uint32_t reserve_ms,
+    esp_http_client_handle_t *session, bool *recipe_retryable)
+{
+    if (!attempt->complete_empty_412 || !hub_command_side_effect_allowed()) return false;
+    cloud_snapshot_t observed = {0};
+    bool read_rejected = false;
+    esp_err_t err = read_control_snapshot_locked(deadline, reserve_ms, &observed, session, false, &read_rejected);
+    if (!hub_command_side_effect_allowed()) return false;
+    bool recipe = hub_command_requires_online_machine();
+    if (err != ESP_OK) {
+        *recipe_retryable = recipe && read_rejected;
+        return false;
+    }
+    if (!observed.connected || observed.machine_brewing || observed.bbw_doses_invalid ||
+        !observed.dose1_set || !observed.dose2_set || observed.dose2 != before->dose2 ||
+        (observed.dose1 != before->dose1 && observed.dose1 != dose1)) return false;
+    if (strcmp(observed.bbw_mode, mode) || observed.dose1 != dose1) {
+        *recipe_retryable = recipe;
+        return false;
+    }
+    return hub_command_deadline_can_start_step(deadline, esp_timer_get_time() / 1000, 0)
+        && publish_control_bbw_snapshot(&observed);
+}
+
+static esp_err_t select_bbw_mode_locked(const cloud_snapshot_t *current, const char *mode,
+    const hub_command_deadline_t *deadline, uint32_t reserve_ms, esp_http_client_handle_t *session,
+    int64_t started_us, hub_cloud_command_result_t *result, hub_cloud_command_attempt_t *attempt)
+{
+    if (!hub_command_side_effect_allowed()) {
+        set_command_result(result, false, started_us, "Weight selection is no longer current.");
+        return ESP_ERR_INVALID_STATE;
+    }
+    // Only the raw, online dashboard can establish that this selection is already active.
+    bool confirmed = current->connected && !current->bbw_doses_invalid && !strcmp(current->bbw_mode, mode);
+    if (confirmed && !hub_command_deadline_can_start_step(deadline, esp_timer_get_time() / 1000, 0)) {
+        set_command_result(result, false, started_us, "Weight selection deadline expired.");
+        return ESP_ERR_TIMEOUT;
+    }
+    if (!confirmed) {
+        char body[48];
+        snprintf(body, sizeof(body), "{\"mode\":\"%s\"}", mode);
+        *attempt = execute_command_with_auth_locked("CoffeeMachineBrewByWeightChangeMode", body,
+            deadline, reserve_ms, session);
+        set_command_attempt(result, attempt);
+        if (attempt->err != ESP_OK) {
+            confirmed = current->connected && bbw_readback_matches(attempt, current, mode, current->dose1,
+                deadline, reserve_ms, session, &result->recipe_retryable);
+            if (!confirmed) {
+                char message[128];
+                cloud_command_failure_message(message, sizeof(message), "Brew-by-Weight mode", attempt->err, attempt);
+                set_command_result(result, false, started_us, message);
+                return attempt->err;
+            }
+        }
+    }
+    update_snapshot_bbw_mode(mode);
+    set_command_result(result, true, started_us, confirmed ? "Cloud dashboard confirms the selected dose."
+        : "Brew-by-Weight mode sent through ESP32-S3 Cloud; local state updated.");
+    return ESP_OK;
+}
+
 esp_err_t hub_cloud_set_quick_weight_with_deadline(
     int grams,
     bool require_no_stored_match,
@@ -4799,8 +4870,10 @@ esp_err_t hub_cloud_set_quick_weight_with_deadline(
     }
     esp_err_t err = ensure_cloud_controls_ready_or_fail(mode_result, started_us);
     if (err != ESP_OK) return err;
-    uint32_t dose_reserve = HUB_COMMAND_DEADLINE_QUICK_WEIGHT_DOSE_RESERVE_MS;
-    err = cloud_command_io_lock(deadline, dose_reserve);
+    const bool recipe = hub_command_requires_online_machine();
+    const uint32_t dose_reserve = HUB_COMMAND_DEADLINE_QUICK_WEIGHT_DOSE_RESERVE_MS;
+    const uint32_t read_reserve = recipe ? 0 : dose_reserve;
+    err = cloud_command_io_lock(deadline, read_reserve);
     if (err != ESP_OK) {
         set_command_result(mode_result, false, started_us, "Cloud command is busy or its deadline expired.");
         return err;
@@ -4808,19 +4881,24 @@ esp_err_t hub_cloud_set_quick_weight_with_deadline(
     esp_http_client_handle_t session = NULL;
     cloud_snapshot_t current = {0};
     hub_cloud_command_attempt_t attempt = {0};
-    bool have_attempt = false;
-    err = read_control_snapshot_locked(deadline, dose_reserve, &current, &session);
+    err = read_control_snapshot_locked(deadline, read_reserve, &current, &session, !recipe,
+        recipe ? &mode_result->recipe_retryable : NULL);
     if (err != ESP_OK) {
         set_command_result(mode_result, false, started_us, "Cloud preset read failed; no command sent.");
         goto cleanup;
     }
     restore_offline_bbw_doses(&current);
-    if (hub_command_requires_online_machine() && !current.connected) {
+    if (recipe && current.machine_brewing) {
+        err = ESP_ERR_INVALID_STATE;
+        set_command_result(mode_result, false, started_us, "Extraction has started.");
+        goto cleanup;
+    }
+    if (recipe && !current.connected) {
         err = ESP_ERR_INVALID_STATE;
         set_command_result(mode_result, false, started_us, "Coffee machine is offline; no automatic weight command sent.");
         goto cleanup;
     }
-    if (!current.dose1_set || !current.dose2_set
+    if (current.bbw_doses_invalid || !current.dose1_set || !current.dose2_set
         || !control_decimal_value_is_valid(current.dose1, 200.0)
         || !control_decimal_value_is_valid(current.dose2, 200.0)) {
         err = ESP_ERR_INVALID_STATE;
@@ -4832,23 +4910,24 @@ esp_err_t hub_cloud_set_quick_weight_with_deadline(
         set_command_result(mode_result, false, started_us, "Machine selection changed; no command sent.");
         goto cleanup;
     }
-    if (require_no_stored_match && (current.dose1 == grams || current.dose2 == grams)) {
+    const bool stored = current.dose1 == grams || current.dose2 == grams;
+    if (require_no_stored_match && stored) {
         err = ESP_ERR_INVALID_STATE;
         mode_result->preset_changed = true;
         set_command_result(mode_result, false, started_us, "Stored doses changed or are unavailable; no command sent.");
         goto cleanup;
     }
-    attempt = execute_command_with_auth_locked("CoffeeMachineBrewByWeightChangeMode",
-        "{\"mode\":\"Dose1\"}", deadline, dose_reserve, &session);
-    have_attempt = true;
-    set_command_attempt(mode_result, &attempt);
-    err = attempt.err;
-    if (err != ESP_OK) {
-        set_command_result(mode_result, false, started_us, "Brew-by-Weight mode Cloud command failed.");
+    const bool use_stored = recipe && stored;
+    const bool use_dose2 = use_stored && current.dose2 == grams
+        && (current.dose1 != grams || !strcmp(current.bbw_mode, "Dose2"));
+    const char *mode = use_dose2 ? "Dose2" : "Dose1";
+    err = select_bbw_mode_locked(&current, mode, deadline, use_stored ? 0 : dose_reserve,
+        &session, started_us, mode_result, &attempt);
+    if (err != ESP_OK) goto cleanup;
+    if (use_stored) {
+        set_command_result(dose_result, true, esp_timer_get_time(), "Requested weight is already stored.");
         goto cleanup;
     }
-    update_snapshot_bbw_mode("Dose1");
-    set_command_result(mode_result, true, started_us, "Brew-by-Weight mode sent through ESP32-S3 Cloud; local state updated.");
 
     int64_t dose_started_us = esp_timer_get_time();
     if (!hub_command_deadline_can_start_step(deadline, dose_started_us / 1000, dose_reserve)) {
@@ -4862,6 +4941,9 @@ esp_err_t hub_cloud_set_quick_weight_with_deadline(
         body, deadline, 0, &session);
     set_command_attempt(dose_result, &attempt);
     err = attempt.err;
+    bool confirmed = current.connected && bbw_readback_matches(&attempt, &current, mode, grams,
+        deadline, 0, &session, &dose_result->recipe_retryable);
+    if (confirmed) err = ESP_OK;
     if (err != ESP_OK) {
         char message[128];
         cloud_command_failure_message(message, sizeof(message), "Brew-by-Weight", err, &attempt);
@@ -4869,11 +4951,12 @@ esp_err_t hub_cloud_set_quick_weight_with_deadline(
         goto cleanup;
     }
     update_snapshot_bbw_dose(grams, current.dose2);
-    set_command_result(dose_result, true, dose_started_us, "Brew-by-Weight dose sent through ESP32-S3 Cloud; local state updated.");
+    set_command_result(dose_result, true, dose_started_us, confirmed ? "Cloud dashboard confirms the requested weight."
+        : "Brew-by-Weight dose sent through ESP32-S3 Cloud; local state updated.");
 cleanup:
     cloud_http_session_cleanup(&session);
     cloud_command_io_unlock();
-    if (have_attempt) schedule_command_auth_recovery(&attempt);
+    if (attempt.err != ESP_OK) schedule_command_auth_recovery(&attempt);
     return err;
 }
 
@@ -4958,7 +5041,7 @@ esp_err_t hub_cloud_set_bbw_mode_checked_with_deadline(
             return lock_err;
         }
         cloud_snapshot_t current = {0};
-        esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current, &session);
+        esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current, &session, true, NULL);
         if (read_err != ESP_OK) {
             cloud_http_session_cleanup(&session);
             cloud_command_io_unlock();
@@ -4974,7 +5057,7 @@ esp_err_t hub_cloud_set_bbw_mode_checked_with_deadline(
             set_command_result(result, false, started_us, "Coffee machine is offline; no automatic weight command sent.");
             return ESP_ERR_INVALID_STATE;
         }
-        const bool complete = current.dose1_set && current.dose2_set
+        const bool complete = !current.bbw_doses_invalid && current.dose1_set && current.dose2_set
             && control_decimal_value_is_valid(current.dose1, 200.0)
             && control_decimal_value_is_valid(current.dose2, 200.0);
         if (!complete) {
@@ -5004,18 +5087,19 @@ esp_err_t hub_cloud_set_bbw_mode_checked_with_deadline(
             set_command_result(result, false, started_us, "Stored doses changed or are unavailable; no command sent.");
             return ESP_ERR_INVALID_STATE;
         }
+        hub_cloud_command_attempt_t attempt = {0};
+        esp_err_t err = select_bbw_mode_locked(&current, mode, deadline, reserve_after_ms, &session,
+            started_us, result, &attempt);
+        cloud_http_session_cleanup(&session);
+        cloud_command_io_unlock();
+        if (attempt.err != ESP_OK) schedule_command_auth_recovery(&attempt);
+        return err;
     }
 
     char body[48] = {0};
     snprintf(body, sizeof(body), "{\"mode\":\"%s\"}", mode);
-    hub_cloud_command_attempt_t attempt = guarded
-        ? execute_command_with_auth_locked("CoffeeMachineBrewByWeightChangeMode", body, deadline, reserve_after_ms, &session)
-        : execute_setting_command_with_auth("CoffeeMachineBrewByWeightChangeMode", body, deadline, reserve_after_ms);
-    if (guarded) {
-        cloud_http_session_cleanup(&session);
-        cloud_command_io_unlock();
-        schedule_command_auth_recovery(&attempt);
-    }
+    hub_cloud_command_attempt_t attempt = execute_setting_command_with_auth(
+        "CoffeeMachineBrewByWeightChangeMode", body, deadline, reserve_after_ms);
     set_command_attempt(result, &attempt);
     esp_err_t err = attempt.err;
     if (err != ESP_OK) {
@@ -5384,7 +5468,7 @@ esp_err_t hub_cloud_set_prebrew_with_deadline(
         }
         command_io_locked = true;
         cloud_snapshot_t current_snapshot = {0};
-        esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current_snapshot, &session);
+        esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current_snapshot, &session, false, NULL);
         if (read_err != ESP_OK) {
             cloud_http_session_cleanup(&session);
             cloud_command_io_unlock();
@@ -5794,13 +5878,13 @@ static bool cloud_command_timing_json(char *buffer, size_t size)
         TIMING_APPEND("%s{\"method\":\"%s\",\"signMs\":%.3f,\"initMs\":%s,\"connectMs\":%s,"
             "\"headersSentMs\":%s,\"firstResponseMs\":%s,\"performMs\":%s,\"finishMs\":%s,"
             "\"connectionClose\":%s,\"reusedHandle\":%s,\"connectionEvents\":%lu,"
-            "\"status\":%d,\"error\":\"%s\",\"internalFreeBefore\":%lu,\"internalLargestBefore\":%lu}",
+            "\"status\":%d,\"responseBytes\":%lu,\"error\":\"%s\",\"internalFreeBefore\":%lu,\"internalLargestBefore\":%lu}",
             i ? "," : "", h->method == HTTP_METHOD_GET ? "GET" : h->method == HTTP_METHOD_POST ? "POST" : "OTHER",
             h->sign_us / 1000.0, timing_millis_text(h->init_us, init), timing_millis_text(h->connect_us, connect),
             timing_millis_text(h->headers_us, headers), timing_millis_text(h->first_response_us, response),
             timing_millis_text(h->perform_us, perform), timing_millis_text(h->finish_us, finish),
             h->connection_close < 0 ? "null" : h->connection_close ? "true" : "false",
-            h->reused_handle ? "true" : "false", (unsigned long)h->connection_events, h->status,
+            h->reused_handle ? "true" : "false", (unsigned long)h->connection_events, h->status, (unsigned long)h->response_bytes,
             esp_err_to_name(h->error), (unsigned long)h->internal_free_before, (unsigned long)h->internal_largest_before);
     }
     TIMING_APPEND("]}");

@@ -21,6 +21,11 @@ without an always-on computer, container or NAS. Choose a compact headless
 bridge or an integrated touchscreen with coffee-machine controls, recipe
 following and LAN updates. A computer is needed for initial setup and pairing.
 
+**S31 recipe weights (2026-12-08).** Change the target on the grinder as usual.
+For each new grind, the bridge checks both machine presets, selects the matching
+one or updates Dose A while preserving Dose B. A temporary empty HTTP 412 can
+recover during puck preparation, with up to three attempts in 45 seconds. [Field results and limits](docs/MOSAICO.md#recipe-weight-field-comparison)
+
 **S31 update (2026-11-01):** hold AI to sleep, short-press to wake, and follow
 clock synchronization and linkage recovery directly on the home screen.
 Build `96c43cd7` passed one physical sleep/wake and recipe-follow cup with

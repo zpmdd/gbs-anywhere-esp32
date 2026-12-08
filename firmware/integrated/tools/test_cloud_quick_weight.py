@@ -14,7 +14,7 @@ HARNESS = r'''
 #include <string.h>
 /* TYPES */
 typedef void *esp_http_client_handle_t;
-static cloud_snapshot_t fresh,snapshot;
+static cloud_snapshot_t fresh,snapshot,readback;
 static bool locked,automatic,identity_valid;
 static unsigned locks,unlocks,reads,posts,cleanups,saves,updates;
 static int64_t clock_ms,read_ms,mode_ms,dose_ms,lock_ms;
@@ -43,14 +43,18 @@ static void set_command_attempt(hub_cloud_command_result_t *r,const hub_cloud_co
 }
 static esp_err_t ensure_cloud_controls_ready_or_fail(hub_cloud_command_result_t *r,int64_t t) {(void)r;(void)t;return 0;}
 static bool hub_command_requires_online_machine(void) {return automatic;}
+static bool hub_command_side_effect_allowed(void) {return identity_valid;}
 static esp_err_t cloud_command_io_lock(const hub_command_deadline_t *d,uint32_t reserve) {
     (void)d;(void)reserve;assert(!locked);++locks;clock_ms+=lock_ms;locked=!lock_error;return lock_error;
 }
 static void cloud_command_io_unlock(void) {assert(locked);locked=false;++unlocks;}
 static void cloud_http_session_cleanup(esp_http_client_handle_t *session) {assert(locked);*session=NULL;++cleanups;}
 static esp_err_t read_control_snapshot_locked(const hub_command_deadline_t *d,uint32_t reserve,
-    cloud_snapshot_t *out,esp_http_client_handle_t *session) {
-    (void)d;(void)reserve;assert(locked&&!*session);++reads;*out=fresh;*session=&fresh;clock_ms+=read_ms;return read_error;
+    cloud_snapshot_t *out,esp_http_client_handle_t *session,bool retry_empty_412,bool *empty) {
+    (void)d;(void)reserve;assert(locked);
+    if (!*session && empty) assert(automatic && !retry_empty_412);
+    if (empty) *empty = read_error == ESP_ERR_INVALID_RESPONSE;
+    ++reads;*out=*session?readback:fresh;*session=&fresh;clock_ms+=read_ms;return read_error;
 }
 static hub_cloud_command_attempt_t execute_command_with_auth_locked(const char *name,const char *body,
     const hub_command_deadline_t *d,uint32_t reserve,esp_http_client_handle_t *session) {
@@ -62,9 +66,10 @@ static hub_cloud_command_attempt_t execute_command_with_auth_locked(const char *
     int error=mode?mode_error:dose_error,status=mode?mode_status:dose_status;
     bool started=mode?mode_started:dose_started;
     ++posts;clock_ms+=mode?mode_ms:dose_ms;
-    if(mode) {assert(!strcmp(body,"{\"mode\":\"Dose1\"}"));if(change_identity_after_mode)identity_valid=false;}
+    if(mode) {assert(!strcmp(body,"{\"mode\":\"Dose1\"}")||!strcmp(body,"{\"mode\":\"Dose2\"}"));if(change_identity_after_mode)identity_valid=false;}
     else {assert(strstr(name,"SettingDoses"));snprintf(dose_body,sizeof(dose_body),"%s",body);}
-    return (hub_cloud_command_attempt_t){.err=error,.http_status=status,.request_started=started,.attempts=started};
+    return (hub_cloud_command_attempt_t){.err=error,.http_status=status,.request_started=started,.attempts=started,
+        .complete_empty_412=started&&status==412&&error==ESP_ERR_INVALID_RESPONSE};
 }
 static hub_cloud_command_attempt_t execute_setting_command_with_auth(const char *name,const char *body,
     const hub_command_deadline_t *d,uint32_t reserve) {
@@ -80,7 +85,7 @@ static void cloud_command_failure_message(char *out,size_t n,const char *label,i
 static void reset(void) {
     fresh=(cloud_snapshot_t){.selection_generation=7,.connected=true,.dose1_set=true,.dose1=40,
         .dose2_set=true,.dose2=30.5};strcpy(fresh.serial_number,"SYNTHETIC");strcpy(fresh.bbw_mode,"Dose2");
-    snapshot=fresh;strcpy(snapshot.last_updated,"unchanged");
+    snapshot=readback=fresh;strcpy(snapshot.last_updated,"unchanged");
     locked=automatic=change_identity_after_mode=false;identity_valid=true;
     locks=unlocks=reads=posts=cleanups=saves=updates=0;clock_ms=0;
     lock_ms=478+969;read_ms=1862;mode_ms=783;dose_ms=783;read_error=lock_error=mode_error=dose_error=0;
@@ -154,12 +159,52 @@ int main(void) {
         assert(run(&mode,&dose)==ESP_ERR_TIMEOUT&&mode.ok&&!dose.ok&&posts==2&&saves==1&&!updates);
         assert(dose.request_started==dose_started&&snapshot.dose1==40&&snapshot.dose2==30.5);
     }
+    reset();automatic=true;fresh.machine_brewing=true;
+    assert(hub_cloud_set_quick_weight_with_deadline(40,false,&deadline,&mode,&dose)!=ESP_OK);
+    assert(reads==1&&!posts&&!mode.recipe_retryable);
+    reset();automatic=true;read_error=ESP_ERR_INVALID_RESPONSE;
+    assert(hub_cloud_set_quick_weight_with_deadline(40,false,&deadline,&mode,&dose)!=ESP_OK);
+    assert(mode.recipe_retryable&&!posts);
+    // Automatic jobs resolve the target from this read even when the display cache is stale.
+    const int targets[] = {41,31,31,44,28};
+    const unsigned expected_posts[] = {0,1,0,2,1};
+    for (unsigned i=0; i<5; ++i) {
+        reset();automatic=true;fresh.dose1=41;fresh.dose2=31;
+        strcpy(fresh.bbw_mode, i==2 || i==3 ? "Dose2" : "Dose1");
+        assert(hub_cloud_set_quick_weight_with_deadline(targets[i],false,&deadline,&mode,&dose)==ESP_OK);
+        assert(mode.ok&&dose.ok&&reads==1&&posts==expected_posts[i]);
+        assert(!strcmp(snapshot.bbw_mode,targets[i]==31?"Dose2":"Dose1"));
+        assert(snapshot.dose1==(i<3?41:targets[i])&&snapshot.dose2==31);
+    }
+    reset();automatic=true;fresh.dose1=fresh.dose2=33;
+    assert(hub_cloud_set_quick_weight_with_deadline(33,false,&deadline,&mode,&dose)==ESP_OK);
+    assert(!posts&&!strcmp(snapshot.bbw_mode,"Dose2")); // Equal targets retain the already active dose.
+    reset();automatic=true;fresh.dose2=32;strcpy(fresh.bbw_mode,"MassType");
+    assert(hub_cloud_set_quick_weight_with_deadline(32,false,&deadline,&mode,&dose)==ESP_OK);
+    assert(posts==1&&!strcmp(snapshot.bbw_mode,"Dose2"));
+    for(int confirm=0;confirm<2;++confirm) {
+        reset();automatic=true;mode_error=ESP_ERR_INVALID_RESPONSE;mode_status=412;
+        if(confirm) strcpy(readback.bbw_mode,"Dose1");
+        int err=hub_cloud_set_quick_weight_with_deadline(40,false,&deadline,&mode,&dose);
+        assert((err==ESP_OK)==confirm&&mode.ok==confirm&&reads==2&&posts==1);
+        assert(mode.recipe_retryable==!confirm);
+        reset();automatic=true;dose_error=ESP_ERR_INVALID_RESPONSE;dose_status=412;
+        strcpy(fresh.bbw_mode,"Dose1");readback=fresh;
+        if(confirm) readback.dose1=37;
+        err=hub_cloud_set_quick_weight_with_deadline(37,false,&deadline,&mode,&dose);
+        assert((err==ESP_OK)==confirm&&dose.ok==confirm&&reads==2&&posts==1);
+        assert(dose.recipe_retryable==!confirm);
+    }
+    reset();automatic=true;mode_error=ESP_ERR_INVALID_RESPONSE;mode_status=412;
+    strcpy(readback.bbw_mode,"Dose1");readback.dose2=41;
+    assert(hub_cloud_set_quick_weight_with_deadline(35,false,&deadline,&mode,&dose)!=ESP_OK);
+    assert(reads==2&&posts==1&&!updates&&!mode.recipe_retryable);
     // Replay observed pre-write delays; the HTTP calls themselves remain synthetic.
     const int prewrite_ms[]={4479,5967,7381};
     for(unsigned i=0;i<sizeof(prewrite_ms)/sizeof(prewrite_ms[0]);++i) {
         for(unsigned ttl=8000;ttl<=12000;ttl+=4000) {
             reset();lock_ms=0;read_ms=prewrite_ms[i];
-            fresh.dose1=20;fresh.dose2=30;strcpy(fresh.bbw_mode,"Dose1");snapshot=fresh;
+            fresh.dose1=20;fresh.dose2=30;strcpy(fresh.bbw_mode,"Dose2");snapshot=fresh;
             hub_command_deadline_t extended={.enforced=true,.client_ttl_present=true,.client_ttl_ms=ttl};
             assert(hub_command_deadline_accept(&extended,0));
             int err=hub_cloud_set_quick_weight_with_deadline(40,true,&extended,&mode,&dose);
@@ -186,6 +231,7 @@ def main():
     types = re.search(r'typedef struct\s*\{[^}]+\}\s*cloud_snapshot_t;', source).group()
     functions = []
     for name in ['control_decimal_value_is_valid', 'restore_offline_bbw_doses', 'bbw_mode_is_valid', 'publish_control_bbw_snapshot',
+                 'bbw_readback_matches', 'select_bbw_mode_locked',
                  'hub_cloud_set_quick_weight_with_deadline', 'hub_cloud_set_bbw_mode_checked_with_deadline']:
         signature = re.search(r'^(?:static )?[^\n;{}]+\b' + name + r'\([^;{]*\)\s*\{', source, re.M)
         assert signature, name

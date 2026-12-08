@@ -1,5 +1,23 @@
 # Changelog
 
+## S31 recipe-weight selection - 2026-12-08
+
+- Resolve each newly accepted grind's recipe weight against a fresh online
+  machine Dashboard. Use the matching dose, keep the active one when both
+  match, or update Dose A while preserving Dose B.
+- Allow up to 45 seconds during puck preparation. After a complete empty
+  HTTP 412, wait 4 seconds and then 8 seconds before rechecking the same
+  target, with at most three attempts. A rejected write first gets a readback.
+  A lost reply after sending a write remains unconfirmed. Manual control,
+  machine rebinding and observed extraction stop pending retries.
+- Record the number of attempts for each grind and HTTP response sizes for
+  Cloud diagnostics. Keep request contents private.
+- Exercise changing targets, manual overrides, machine selection changes,
+  deadline expiry and partial Cloud failures in the host regressions. The
+  [S31 field comparison](docs/MOSAICO.md#recipe-weight-field-comparison)
+  records eight verified targets with the production retry scheduler on the
+  test host and real S31 controls. Two recovered on the second round.
+
 ## E65W long-shot feedback - 2026-11-29
 
 - Cap the successful grinder feedback duration at 65,535 ms. An 82.315-second

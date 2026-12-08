@@ -16,6 +16,8 @@
   <img src="docs/images/project-cover.png" alt="Native AMOLED-Oberfläche mit synthetischen Demodaten.">
 </picture>
 
+**ESP-Mosaico / ESP32-S31 owners.** The S31 branch follows the target from each grinder recipe and checks the machine's A/B presets. [S31 setup and recipe-weight field results](https://github.com/zpmdd/gbs-anywhere-esp32/blob/codex/s31-mosaico-port/docs/MOSAICO.md#recipe-weight-field-comparison)
+
 Mahlkönig-Generic-WiFi-Rückmeldung und La-Marzocco-Cloud-Anbindung ohne dauerhaft
 laufenden Computer, Container oder NAS. Zur Wahl stehen eine kleine Bridge ohne
 Display und eine integrierte Touchscreen-Version mit Maschinensteuerung,

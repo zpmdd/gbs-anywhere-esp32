@@ -1,5 +1,10 @@
 # Changelog
 
+## S31 branch documentation - 2026-12-08
+
+- Link the project overview to the ESP-Mosaico branch's recipe-weight update,
+  installation guide and [online field comparison](https://github.com/zpmdd/gbs-anywhere-esp32/blob/codex/s31-mosaico-port/docs/MOSAICO.md#recipe-weight-field-comparison).
+
 ## Documentation - 2026-10-23
 
 - Reorganize the project overview around the coffee workflow, native screenshots,

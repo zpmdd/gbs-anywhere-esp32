@@ -16,6 +16,8 @@
   <img src="docs/images/project-cover.png" alt="Native AMOLED control surface, rendered with synthetic demo data.">
 </picture>
 
+**ESP-Mosaico / ESP32-S31 owners.** The S31 branch follows the target from each grinder recipe and checks the machine's A/B presets. [S31 setup and recipe-weight field results](https://github.com/zpmdd/gbs-anywhere-esp32/blob/codex/s31-mosaico-port/docs/MOSAICO.md#recipe-weight-field-comparison)
+
 Run Mahlkönig Generic WiFi grinder feedback and La Marzocco Cloud integration
 without an always-on computer, container or NAS. Choose a compact headless
 bridge or an integrated touchscreen with coffee-machine controls, recipe

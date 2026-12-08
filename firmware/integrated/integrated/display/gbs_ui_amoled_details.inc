@@ -345,8 +345,13 @@ static void am_detail_record_refresh(void)
     am_detail_set(AD_NOTICE,stage==GBS_UI_INTERRUPTED?"重启前的杯不会重放":stage==GBS_UI_SENDING?"正在回传，测量详情尚不可读":"尚未收到本杯有效结果");
     if(!measured) return;
     am_detail_number(AD_MASS,0,unconfirmed?ui.bridge.unconfirmed_grams:ui.bridge.result_grams,"%.1f");
-    am_detail_number(AD_SECONDS,1,unconfirmed?ui.bridge.unconfirmed_seconds:ui.bridge.result_seconds,"%.1f");
-    am_detail_set(AD_TITLE,history?"最近成功记录 · 非当前杯":"是否调整由磨豆机决定");
+    am_detail_number(AD_SECONDS,1,unconfirmed?ui.bridge.unconfirmed_seconds:ui.bridge.result_seconds,
+                     received && ui.bridge.capped_feedback_seconds>0 ? "%.3f" : "%.1f");
+    if(received && ui.bridge.capped_feedback_seconds>0) {
+        char feedback[48];
+        snprintf(feedback,sizeof(feedback),"回传磨豆机 %.3f s",ui.bridge.capped_feedback_seconds);
+        am_detail_set(AD_TITLE,feedback);
+    } else am_detail_set(AD_TITLE,history?"最近成功记录 · 非当前杯":"是否调整由磨豆机决定");
     am_detail_set(AD_CLOUD,"已收到");
     am_detail_set(AD_RECEIPT,stage==GBS_UI_UNKNOWN?"未知":unconfirmed?"等待中":"已接收");
     am_detail_color(AD_RECEIPT,stage==GBS_UI_UNKNOWN?RED:unconfirmed?GOLD:GREEN);

@@ -1,5 +1,14 @@
 # Changelog
 
+## E65W long-shot feedback - 2026-11-29
+
+- Cap the successful grinder feedback duration at 65,535 ms. An 82.315-second
+  shot had appeared as 16.779 seconds on the grinder. The bridge retains the
+  measured duration and mass in its records and shows the transmitted time
+  alongside the measured time when the cap applies.
+- The regression suite covers the 65,535 and 65,536 ms boundary and the full
+  worker delivery path. [Upstream issue #88](https://github.com/Skamba/gbs-anywhere/issues/88)
+
 ## Maintenance verification - 2026-11-09
 
 - Consolidate the pending S31 smart-steam, confirmation-recovery and official-app

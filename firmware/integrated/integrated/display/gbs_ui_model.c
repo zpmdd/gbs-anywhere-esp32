@@ -104,6 +104,9 @@ bool gbs_ui_parse_bridge(const char *json, gbs_ui_bridge_t *out)
     next.flow_result_grams=number(j,"flow_result_grams"); next.flow_result_seconds=number(j,"flow_result_seconds");
     next.flow_result_valid=flag(j,"flow_result_valid")&&next.flow_result_grams>0&&next.flow_result_grams<=5000&&
         next.flow_result_seconds>0&&next.flow_result_seconds<=UINT32_MAX/1000.0;
+    double protocol_seconds = number(j, "flow_protocol_seconds");
+    if (next.flow_result_valid && protocol_seconds > 0 && protocol_seconds < next.flow_result_seconds)
+        next.capped_feedback_seconds = protocol_seconds;
     next.successes = (unsigned)fmin(number(j, "successes"), UINT32_MAX);
     next.free_internal = (unsigned)fmin(number(j, "free_internal"), UINT32_MAX);
     next.largest_internal = (unsigned)fmin(number(j, "largest_internal"), UINT32_MAX);

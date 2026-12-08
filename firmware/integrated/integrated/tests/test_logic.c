@@ -76,6 +76,14 @@ static void results(void)
     assert(cJSON_GetObjectItem(j, "massFinalMg")->valueint == 30000);
     assert(!strcmp(cJSON_GetObjectItem(j, "result")->valuestring, "Success"));
     cJSON_Delete(j);
+    assert(gbs_grinder_duration_ms(35530) == 35530);
+    assert(gbs_grinder_duration_ms(60001) == 60001);
+    assert(gbs_grinder_duration_ms(65000) == 65000);
+    assert(gbs_grinder_duration_ms(65534) == 65534);
+    assert(gbs_grinder_duration_ms(65535) == 65535);
+    assert(gbs_grinder_duration_ms(65536) == 65535);
+    assert(gbs_grinder_duration_ms(65537) == 65535);
+    assert(gbs_grinder_duration_ms(UINT32_MAX) == 65535);
     c.usable = false;
     assert(!gbs_done_body(12345, &job, &c, EVENT, false));
     j = gbs_done_body(12345, &job, &c, EVENT, true);

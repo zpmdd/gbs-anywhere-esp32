@@ -164,6 +164,10 @@ static void flow_parser(void)
         "\"phase\":\"applied\",\"target_grams\":30,\"csv_rows\":1,\"grind_date\":\"2026-10-23T10:00:00Z\"}}",&s));
     assert(s.flow_result_valid&&s.recipe_log_valid&&!s.recipe_current&&!strcmp(s.flow_job_id,"cup"));
     assert(s.flow_result_grams==29.8&&s.flow_result_seconds==27&&!strcmp(s.recipe_job_id,"cup"));
+    assert(s.capped_feedback_seconds==0);
+    assert(gbs_ui_parse_bridge("{\"phase\":\"ready\",\"flow_result_valid\":true,"
+        "\"flow_result_grams\":29.4,\"flow_result_seconds\":82.315,\"flow_protocol_seconds\":65.535}", &s));
+    assert(s.flow_result_seconds==82.315 && s.capped_feedback_seconds==65.535);
     assert(gbs_ui_parse_bridge("{\"phase\":\"ready\",\"flow_result_valid\":true,\"flow_result_grams\":6000,"
         "\"flow_result_seconds\":27,\"recipe_follow\":{\"grind_uuid\":\"cup\",\"phase\":\"applied\",\"target_grams\":30}}",&s));
     assert(!s.flow_result_valid&&!s.recipe_log_valid);

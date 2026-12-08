@@ -470,7 +470,11 @@ static void amoled_refresh(void)
     } else if(stage==GBS_UI_SENDING) {
         title="回传磨豆机";snprintf(text,sizeof(text),"实测 %.1fg · %.1fs",ui.flow.result_grams,ui.flow.result_seconds);subtitle=text;
     } else if(stage==GBS_UI_RECEIVED) {
-        title="本杯已完成";snprintf(text,sizeof(text),"磨豆机已接收 · %.1fg / %.1fs",ui.bridge.result_grams,ui.bridge.result_seconds);subtitle=text;
+        title="本杯已完成";
+        if(ui.bridge.capped_feedback_seconds>0)
+            snprintf(text,sizeof(text),"实测 %.3fs · 回传 %.3fs",ui.bridge.result_seconds,ui.bridge.capped_feedback_seconds);
+        else snprintf(text,sizeof(text),"磨豆机已接收 · %.1fg / %.1fs",ui.bridge.result_grams,ui.bridge.result_seconds);
+        subtitle=text;
         caption="回传成功";glyph=GBS_ICON_CHECK;color=GREEN;
     } else if(stage==GBS_UI_UNKNOWN) {
         title="回传结果未确认";

@@ -54,6 +54,7 @@ bool gbs_reply_valid(int http_status, const char *status);
 bool gbs_parse_job(const cJSON *json, gbs_job_t *job);
 // Empty lists succeed with time_ms == 0; malformed envelopes fail closed.
 bool gbs_latest_coffee(const cJSON *json, gbs_coffee_t *coffee);
+uint32_t gbs_grinder_duration_ms(uint32_t measured_ms);
 bool gbs_seen(const gbs_ledger_t *ledger, const char *uuid);
 bool gbs_ledger_valid(const gbs_ledger_t *ledger);
 void gbs_remember(gbs_ledger_t *ledger, const char *uuid);

@@ -12,6 +12,7 @@ static unsigned commits;
 static gbs_ledger_t durable_ledger, staged_ledger;
 static int64_t wall_epoch;
 static int accept_calls, done_calls, http_refusal;
+static uint32_t recipe_duration_ms, sent_duration_ms, sent_mass_mg;
 static unsigned recipe_begins, recipe_cancels, recipe_ticks, coffee_reads, baseline_reads;
 static bool idle_background_defer;
 static unsigned idle_defer_queries;
@@ -62,7 +63,7 @@ esp_err_t gbs_grinder(const char *endpoint, const cJSON *body, cJSON **reply, ch
             cJSON *job = cJSON_CreateObject(); cJSON_AddItemToArray(jobs, job);
             cJSON_AddStringToObject(job, "grindUuid", ID);
             cJSON_AddNumberToObject(job, "doseTypeExpected", 2);
-            cJSON_AddNumberToObject(job, "durationExpectedMs", 30000);
+            cJSON_AddNumberToObject(job, "durationExpectedMs", recipe_duration_ms);
         }
     } else if (!strcmp(endpoint, "brewAccept")) {
         assert(stored&&gbs_seen(&durable_ledger,ID)&&!strcmp(durable_ledger.inflight,ID));
@@ -72,6 +73,8 @@ esp_err_t gbs_grinder(const char *endpoint, const cJSON *body, cJSON **reply, ch
         if (fail_accept_reply) { strcpy(status, "TransportError"); return ESP_ERR_TIMEOUT; }
     } else {
         assert(!strcmp(endpoint, "brewDone")); ++done_calls;
+        sent_duration_ms = (uint32_t)cJSON_GetObjectItem(body, "durationFinalMs")->valuedouble;
+        sent_mass_mg = (uint32_t)cJSON_GetObjectItem(body, "massFinalMg")->valuedouble;
         assert(stored&&gbs_seen(&durable_ledger,ID)&&!strcmp(durable_ledger.inflight,ID));
         assert(!strcmp(durable_ledger.last_outcome,"pending_result")||!strcmp(durable_ledger.last_outcome,"pending_cancel"));
         assert(durable_ledger.watermark_ms>=answer.time_ms);
@@ -87,6 +90,8 @@ esp_err_t gbs_grinder(const char *endpoint, const cJSON *body, cJSON **reply, ch
 
 static void reset(void)
 {
+    recipe_duration_ms = 30000;
+    sent_duration_ms = sent_mass_mg = 0;
     atomic_store(&admission,0);
     memset(&ledger, 0, sizeof(ledger)); ledger.version = 1;
     memset(&grinder_health, 0, sizeof(grinder_health)); memset(&cloud_health, 0, sizeof(cloud_health));
@@ -267,8 +272,31 @@ static void corrected_wake_clock(void)
     listed_job = true; jobs_tick();
     assert(!have_job && !accept_calls && ledger.watermark_ms == gbs_now_ms() + 1606000);
 }
+static void long_cup_feedback(void)
+{
+    reset();
+    recipe_duration_ms = 45000;
+    listed_job = true;
+    jobs_tick();
+    assert(have_job && accepted);
+    clock_us += 83000000;
+    fake_coffee = (gbs_coffee_t){.time_ms=gbs_now_ms(), .duration_ms=82315, .mass_mg=29400, .usable=true};
+    coffee_tick();
+    assert(done_calls == 1 && !have_job && ledger.successes == 1);
+    assert(sent_duration_ms == 65535 && sent_mass_mg == 29400);
+    assert(durable_ledger.last_duration_ms == 82315 && durable_ledger.last_mass_mg == 29400);
+    cJSON *display = cJSON_CreateObject();
+    add_display_state(display);
+    assert(cJSON_GetObjectItem(display, "flow_result_seconds")->valuedouble == 82.315);
+    assert(cJSON_GetObjectItem(display, "flow_protocol_seconds")->valuedouble == 65.535);
+    cJSON_Delete(display);
+    cold_boot();
+    assert(ledger.last_duration_ms == 82315 && ledger.successes == 1 && gbs_seen(&ledger, ID));
+}
+
 int main(void)
 {
+    long_cup_feedback();
     idle_coffee_scheduling();
     boot_recovery();
     corrected_wake_clock();

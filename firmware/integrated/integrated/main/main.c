@@ -114,6 +114,7 @@ static void add_display_state(cJSON *j)
     if (result_valid) {
         cJSON_AddNumberToObject(j, "flow_result_grams", result->mass_mg / 1000.0);
         cJSON_AddNumberToObject(j, "flow_result_seconds", result->duration_ms / 1000.0);
+        cJSON_AddNumberToObject(j, "flow_protocol_seconds", gbs_grinder_duration_ms(result->duration_ms) / 1000.0);
     }
     if (!canceled && answer.usable &&
         (pending || (!have_job && !strcmp(ledger.last_outcome, "delivery_unknown")))) {

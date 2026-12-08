@@ -215,7 +215,11 @@ weight to be highlighted and the recipe command to complete before pulling
 the lever.** A completed successful Cloud command displays `已同步`; it does not
 add an operator verification step or require the scale to be online. A failed or
 unconfirmed sync still needs the operator to check the weight.
-Measured shot time/weight then follow the existing Cloud-to-`brewDone` path.
+Shot history keeps the measured time. For successful `brewDone` feedback, the
+bridge caps the duration at 65,535 ms because the E65W wraps longer values.
+This limit applies to every recipe. The weight follows the usual feedback path.
+When the cap applies, the AMOLED receipt shows both the measured time and the
+time sent to the grinder.
 
 ### Cloud control connections and timing
 

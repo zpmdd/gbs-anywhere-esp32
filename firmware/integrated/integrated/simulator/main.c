@@ -1589,6 +1589,18 @@ static void amoled_self_test(const char *directory)
     gbs_ui_show(GBS_PAGE_RECORD);assert(find_text(lv_scr_act(),"30.2")&&find_text(lv_scr_act(),"27.7"));
     bridge.job=bridge.pending=false;bridge.successes=1;bridge.result_grams=30.2;bridge.result_seconds=27.7;strcpy(bridge.outcome,"success");gbs_ui_set_bridge(&bridge);
     assert(find_text(lv_scr_act(),"已接收")&&find_text(lv_scr_act(),"30.2"));
+    bridge.flow_result_grams=bridge.result_grams=29.4;
+    bridge.flow_result_seconds=bridge.result_seconds=82.315;
+    bridge.capped_feedback_seconds=65.535;
+    gbs_ui_set_bridge(&bridge);
+    assert(find_text(lv_scr_act(),"82.315")&&find_text(lv_scr_act(),"回传磨豆机 65.535 s"));
+    gbs_ui_show(GBS_PAGE_HOME);
+    const char *times="实测 82.315s · 回传 65.535s";
+    lv_obj_t *times_label=find_text(lv_scr_act(),times);
+    assert(times_label);
+    lv_obj_update_layout(lv_scr_act());
+    const lv_font_t *times_font=lv_obj_get_style_text_font(times_label,0);
+    assert(lv_txt_get_width(times,strlen(times),times_font,0,LV_TEXT_FLAG_NONE)<=lv_obj_get_width(times_label));
     amoled_cup_tone_test();
     amoled_sound_volume_test(directory);
     amoled_boiler_warmup_test(directory);

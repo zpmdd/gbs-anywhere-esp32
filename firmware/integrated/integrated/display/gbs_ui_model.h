@@ -15,7 +15,7 @@ typedef struct {
     int64_t observed_ms, job_deadline_ms, answer_deadline_ms, retry_at_ms;
     double target_grams, target_seconds, result_grams, result_seconds;
     double recipe_grams;
-    double flow_result_grams, flow_result_seconds;
+    double flow_result_grams, flow_result_seconds, capped_feedback_seconds;
     double latest_grams, latest_seconds;
     double unconfirmed_grams, unconfirmed_seconds;
     unsigned successes, free_internal, largest_internal;

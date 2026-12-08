@@ -200,13 +200,20 @@ cJSON *gbs_accept_body(uint32_t pairing, const gbs_job_t *job)
     return body;
 }
 
+uint32_t gbs_grinder_duration_ms(uint32_t measured_ms)
+{
+    // The E65W wraps the reported duration modulo 65,536 ms.
+    return measured_ms > UINT16_MAX ? UINT16_MAX : measured_ms;
+}
+
 cJSON *gbs_done_body(uint32_t pairing, const gbs_job_t *job,
                      const gbs_coffee_t *coffee, const char *event_uuid, bool canceled)
 {
     if (!gbs_uuid_valid(event_uuid) || (!canceled && !coffee->usable)) return NULL;
     cJSON *body = paired(pairing, job);
     if (!body) return NULL;
-    if (!cJSON_AddNumberToObject(body, "durationFinalMs", canceled ? 0 : coffee->duration_ms) ||
+    uint32_t duration_ms = canceled ? 0 : gbs_grinder_duration_ms(coffee->duration_ms);
+    if (!cJSON_AddNumberToObject(body, "durationFinalMs", duration_ms) ||
         !cJSON_AddNumberToObject(body, "massFinalMg", canceled ? 0 : coffee->mass_mg) ||
         !cJSON_AddStringToObject(body, "brewEventUuid", event_uuid) ||
         !cJSON_AddStringToObject(body, "result", canceled ? "Canceled" : "Success")) {

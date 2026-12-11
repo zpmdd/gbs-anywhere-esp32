@@ -139,6 +139,10 @@ static bool submit(gbs_ui_action_t action, double value, uint32_t request_id, co
         saved_weight=(unsigned)value; ++weight_saves; return true;
     }
     if (reject_submit) return false;
+    if (action == GBS_ACTION_GRINDER_FOLLOW) {
+        assert(!request_id && !expected && (value == 0 || value == 1));
+        return true;
+    }
     if(action==GBS_ACTION_SMART_STEAM) {
         assert(!request_id&&!expected&&(value==0||value==1));
         machine.smart_steam.enabled=value!=0;
@@ -1610,6 +1614,17 @@ static void amoled_self_test(const char *directory)
     amoled_top_status_clock_test();
     amoled_early_cancel_test();
     amoled_wake_readiness_test(directory);
+#ifdef HUB_MOSAICO
+    gbs_ui_init(submit,NULL); scene(1); gbs_ui_set_grinder_follow(true);
+    gbs_ui_show(GBS_PAGE_DISPLAY); paint();
+    assert(find_text(lv_scr_act(),"跟随磨豆机") && !find_text(lv_scr_act(),"自动调暗 / 熄屏"));
+    count=requests;
+    reject_submit=true; click("跟随磨豆机"); reject_submit=false;
+    assert(!find_text(lv_scr_act(),"自动调暗 / 熄屏"));
+    click("跟随磨豆机"); assert(find_text(lv_scr_act(),"自动调暗 / 熄屏"));
+    click("跟随磨豆机"); assert(!find_text(lv_scr_act(),"自动调暗 / 熄屏") && requests==count);
+    if(directory) save_screen(directory,"mosaico-grinder-follow");
+#endif
     puts("AMOLED UI: 480 px pages, merged scale, separate battery, local preferences, stale guards, completed command feedback, event tones and glyph coverage passed");
 }
 #endif

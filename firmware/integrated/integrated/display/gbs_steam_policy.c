@@ -17,7 +17,7 @@ bool gbs_steam_policy_step(gbs_steam_policy_t *p, const gbs_steam_input_t *in)
         p->status.phase = GBS_STEAM_WAIT_MACHINE;
         if (!in->network_ready) p->offline_since = 0;
         else if (!p->offline_since) p->offline_since = in->now_ms;
-        else if (in->now_ms - p->offline_since >= 60000) p->session = false;
+        else if (in->now_ms - p->offline_since >= GBS_STEAM_SESSION_GAP_MS) p->session = false;
         return false;
     }
     p->offline_since = 0;

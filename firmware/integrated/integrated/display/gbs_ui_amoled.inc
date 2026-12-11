@@ -302,7 +302,14 @@ static bool amoled_settings_page(void)
         if(ui.machine.smart_steam_available)amoled_row(ui.body,"智能蒸汽",ui.machine.smart_steam.enabled?"已开启":"已关闭",7*68,68,GBS_PAGE_SMART_STEAM);
     } else {
         lv_obj_t *r=amoled_row(ui.body,"屏幕亮度",NULL,0,68,GBS_PAGE_BRIGHTNESS);lv_obj_t *v=field(r,F_BRIGHTNESS,302,20,122,&gbs_amoled_number_24,MUTED);lv_obj_set_style_text_align(v,LV_TEXT_ALIGN_RIGHT,0);
+#ifdef HUB_MOSAICO
+        r=amoled_row(ui.body,"跟随磨豆机","在线亮屏 · 离线待机",68,68,GRINDER_FOLLOW_SAVE);amoled_toggle(r,371,19,ui.follow_grinder);
+        if(!ui.follow_grinder) {
+            r=amoled_row(ui.body,"自动调暗 / 熄屏","60s 调暗 · 120s 熄屏",340,68,DIM_SAVE);amoled_toggle(r,371,19,ui.dim);
+        }
+#else
         r=amoled_row(ui.body,"自动调暗 / 熄屏","60s 调暗 · 120s 熄屏",68,68,DIM_SAVE);amoled_toggle(r,371,19,ui.dim);
+#endif
         const char *sides[]={"右侧","下侧","左侧","上侧"};char direction[32];
         snprintf(direction,sizeof(direction),"C口%s",sides[(unsigned)ui.device.orientation<4?(unsigned)ui.device.orientation:0]);
         r=amoled_row(ui.body,"屏幕方向",NULL,136,68,GBS_PAGE_ORIENTATION);v=label(r,ui.auto_rotate?"自动":direction,282,22,108,&gbs_font_20,MUTED);lv_obj_set_style_text_align(v,LV_TEXT_ALIGN_RIGHT,0);icon(r,GBS_ICON_CHEVRON_RIGHT,402,23,22,MUTED);

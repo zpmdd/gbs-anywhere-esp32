@@ -66,6 +66,7 @@ static bool hub_ble_has_cached_state(void) { return clock_ms >= ble_after; }
 static void read_keeper_state(int64_t *activity,int64_t *active,bool *recovery)
 { *activity=1; *active=300000; *recovery=recovery_requested; }
 static bool hub_state_process_pending_slow_cloud_read(void) { return false; }
+static bool hub_grinder_standby_active(void) { return false; }
 static bool consume_recovery_request(void)
 { bool requested=recovery_requested;recovery_requested=false;return requested; }
 static void extend_active_window(void) {}

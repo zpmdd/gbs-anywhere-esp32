@@ -1,5 +1,17 @@
 # Changelog
 
+## S31 grinder-follow standby and smart steam - 2026-12-11
+
+- Add **Follow grinder** to the S31 display settings. When the paired grinder
+  is offline and controls are idle, the screen turns off and Wi-Fi uses modem
+  sleep. The screen and normal controls resume when the grinder returns.
+- Evaluate the current smart-steam window after a standby of at least one
+  minute. Wait for a fresh coffee-machine observation after wake and honor
+  manual choices recorded for the current window.
+- Restore the saved orientation when the panel wakes. The regression checks
+  cover panel recovery, short and overnight standby, stale boiler readings,
+  and manual priority. [Setup and field check](docs/MOSAICO.md#grinder-follow-standby)
+
 ## S31 recipe-weight selection - 2026-12-08
 
 - Resolve each newly accepted grind's recipe weight against a fresh online

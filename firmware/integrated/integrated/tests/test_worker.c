@@ -294,8 +294,80 @@ static void long_cup_feedback(void)
     assert(ledger.last_duration_ms == 82315 && ledger.successes == 1 && gbs_seen(&ledger, ID));
 }
 
+#ifdef HUB_MOSAICO
+static bool modem_sleep, command_busy, session_ready;
+bool hub_wifi_station_has_ip(void) { return atomic_load(&wifi_online); }
+bool hub_wifi_modem_sleep(void) { return modem_sleep; }
+void hub_wifi_follow_standby(bool value) { modem_sleep = value; }
+bool hub_touchscreen_begin_sleep(void) { return !command_busy && hub_grinder_begin_maintenance(); }
+void hub_touchscreen_end_sleep(void) { hub_grinder_end_maintenance(); }
+esp_err_t gbs_cloud_connect(void) { return session_ready ? ESP_OK : ESP_FAIL; }
+
+static void power_follow(void)
+{
+    reset();
+    hub_grinder_follow_enable(true);
+    hub_grinder_follow_bind(true);
+    for (unsigned cycle=0; cycle<10; ++cycle) {
+        gbs_grinder_request.endpoint_unreachable=true;
+        fail_poll=true;
+        jobs_tick();
+        clock_us+=20000000;
+        local_busy=true; jobs_tick(); local_busy=false;
+        assert(hub_grinder_standby_failures()==1 && !modem_sleep);
+        jobs_tick();
+        clock_us+=10000000;
+        command_busy=true; jobs_tick(); command_busy=false;
+        assert(!modem_sleep);
+        jobs_tick();
+        assert(modem_sleep && hub_grinder_standby_active() && !hub_grinder_busy());
+        atomic_store(&wifi_online,false); jobs_tick(); atomic_store(&wifi_online,true);
+        assert(modem_sleep && hub_grinder_standby_failures()==0);
+        fail_poll=false;
+        jobs_tick();
+        assert(!modem_sleep && !hub_grinder_standby_active() && !commits);
+    }
+    fail_poll=true;
+    jobs_tick(); clock_us+=20000000; jobs_tick();
+    atomic_store(&wifi_online,false); jobs_tick(); atomic_store(&wifi_online,true);
+    clock_us+=30000000; jobs_tick();
+    assert(!modem_sleep && hub_grinder_standby_failures()==1);
+    clock_us+=15000000; jobs_tick(); clock_us+=15000000; jobs_tick();
+    assert(modem_sleep);
+    fail_poll=false; http_refusal=403; jobs_tick(); http_refusal=0;
+    assert(!modem_sleep && !accept_calls);
+
+    hub_grinder_standby_confirm();
+    cloud_initialized=false; listed_job=true; session_ready=false;
+    jobs_tick();
+    assert(!modem_sleep && !accept_calls && !gbs_seen(&ledger,ID));
+    session_ready=true; jobs_tick();
+    assert(have_job && accepted && accept_calls==1 && recipe_ticks==1 && coffee_reads==1);
+    measured();
+    assert(ledger.successes==1 && done_calls==1);
+    hub_grinder_standby_confirm();
+    listed_job=true; jobs_tick();
+    assert(!have_job && accept_calls==1 && done_calls==1);
+    const char *previous_id=ID;
+    ID=NEW_ID; listed_job=true; cloud_initialized=false;
+    hub_grinder_standby_confirm(); jobs_tick();
+    assert(!modem_sleep && have_job && accepted && accept_calls==2 && recipe_ticks==2);
+    measured(); assert(done_calls==2 && ledger.successes==2);
+    ID=previous_id;
+    hub_grinder_standby_confirm();
+    hub_grinder_follow_enable(false);
+    assert(!hub_grinder_standby_active());
+    hub_grinder_follow_enable(true); hub_grinder_follow_bind(false);
+    assert(!hub_grinder_follow_bound());
+    puts("S31 standby: ten cycles, local contention, Wi-Fi loss, refusal, command guard and first-cup delivery passed");
+}
+#endif
+
 int main(void)
 {
+#ifdef HUB_MOSAICO
+    power_follow();
+#endif
     long_cup_feedback();
     idle_coffee_scheduling();
     boot_recovery();

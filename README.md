@@ -21,6 +21,10 @@ without an always-on computer, container or NAS. Choose a compact headless
 bridge or an integrated touchscreen with coffee-machine controls, recipe
 following and LAN updates. A computer is needed for initial setup and pairing.
 
+**S31 grinder-follow standby (2026-12-11).** The display sleeps when the
+paired grinder goes offline and returns when the grinder is back. Smart steam
+checks the current time window after a long standby. [Setup and field check](docs/MOSAICO.md#grinder-follow-standby)
+
 **S31 recipe weights (2026-12-08).** Change the target on the grinder as usual.
 For each new grind, the bridge checks both machine presets, selects the matching
 one or updates Dose A while preserving Dose B. A temporary empty HTTP 412 can

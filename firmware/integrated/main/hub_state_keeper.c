@@ -1,4 +1,5 @@
 #include "hub_state_keeper.h"
+#include "hub_grinder_standby.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -187,6 +188,11 @@ static void hub_state_keeper_task(void *arg)
 #endif
 
     while (true) {
+        if (hub_grinder_standby_active()) {
+            uint32_t bits;
+            (void)xTaskNotifyWait(0, UINT32_MAX, &bits, pdMS_TO_TICKS(2000));
+            continue;
+        }
         if (hub_state_process_pending_slow_cloud_read()) {
             continue;
         }

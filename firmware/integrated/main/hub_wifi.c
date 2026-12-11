@@ -24,6 +24,19 @@ static const char *s_mode = "not-started";
 static bool s_legacy_mdns_service_added = false;
 static bool s_v2_mdns_service_added = false;
 static atomic_bool s_station_has_ip = ATOMIC_VAR_INIT(false);
+#ifdef HUB_MOSAICO
+static atomic_bool modem_sleep;
+
+bool hub_wifi_modem_sleep(void) { return atomic_load(&modem_sleep); }
+
+void hub_wifi_follow_standby(bool standby)
+{
+    if (standby != hub_wifi_modem_sleep()
+        && esp_wifi_set_ps(standby ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE) == ESP_OK) {
+        atomic_store(&modem_sleep, standby);
+    }
+}
+#endif
 
 static esp_err_t publish_mdns_service(void)
 {

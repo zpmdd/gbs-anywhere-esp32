@@ -39,6 +39,8 @@ static int initial_failures;
 enum { RECOVER, NO_UPDATE, FAIL_AFTER_UPDATE, EXPIRED, WRONG_SELECTION, YIELDED };
 static int job_kind;
 static bool interactive_once;
+static bool standby;
+static bool hub_grinder_standby_active(void) { return standby; }
 static int64_t now_ms(void) { return clock_ms; }
 static bool ble_cache_identity_matches_selection(void) { return identity_matches; }
 static bool hub_ble_configured(void) { return true; }
@@ -121,7 +123,7 @@ static void run(int failures, int kind, bool interactive, bool wrap, int last_st
     stop_at = last_step;
     if (setjmp(stop_worker) == 0) hub_ble_worker_task(NULL);
     assert(waits[0] == HUB_BLE_WORKER_BOOT_DELAY_MS);
-    assert(waits[1] == ble_worker_retry_delay_ms(failures));
+    assert(waits[1] == (standby ? 2000 : ble_worker_retry_delay_ms(failures)));
     assert(completed_jobs == 1);
 }
 int main(void)
@@ -159,6 +161,9 @@ int main(void)
     assert(worker_delay_after_recent_command_confirmation() == 29500);
     clock_ms += 29500;
     assert(worker_delay_after_recent_command_confirmation() == 0);
+    standby=true;
+    run(3, RECOVER, false, false, 3);
+    assert(completed_jobs==1 && background_reads==0 && waits[3]==2000);
     return 0;
 }
 '''

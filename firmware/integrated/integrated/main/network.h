@@ -13,6 +13,7 @@ typedef struct {
     char operation[24];
     int http_status;
     esp_err_t transport;
+    bool endpoint_unreachable;
 } gbs_request_info_t;
 extern gbs_request_info_t gbs_grinder_request, gbs_cloud_request;
 esp_err_t gbs_load_config(void);

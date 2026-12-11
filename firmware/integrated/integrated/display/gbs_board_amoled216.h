@@ -41,6 +41,10 @@ gbs_audio_diagnostics_t gbs_board_amoled216_audio_diagnostics(void);
 #ifdef HUB_MOSAICO
 /* Consume release of the sleep press before display, networking or jobs start. */
 void gbs_board_mosaico_check_wake(void);
+esp_err_t gbs_board_mosaico_panel_power(bool on);
+bool gbs_board_mosaico_panel_is_off(void);
+bool gbs_board_mosaico_enable_ai_wake(void);
+bool gbs_board_mosaico_wait_ai(bool interrupt_ready);
 /* Returns only if sleep is rejected before peripherals are powered down. */
 esp_err_t gbs_board_mosaico_sleep(void);
 #endif

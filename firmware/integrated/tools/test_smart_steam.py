@@ -70,6 +70,75 @@ static gbs_ui_machine_t machine(void)
     return (gbs_ui_machine_t){.available=true,.steam_enabled_known=true,.steam_enabled=true,.machine_mode=1,
         .ble={.valid=true,.connected=true,.cached_fresh=true,.source_observed_ms=ms}};
 }
+static void test_grinder_standby_wake(void)
+{
+    const time_t morning = 1793577600; // 08:00 Beijing.
+    blob_size = 0;
+    config = true;
+    writes = 0;
+    cloud = (hub_cloud_snapshot_status_t){0};
+    utc = morning - 3610;
+    assert(gbs_smart_steam_init() == ESP_OK);
+    gbs_ui_machine_t m = machine();
+    gbs_smart_steam_tick(&m);
+
+    // A brief standby spanning 07:00 keeps the current session.
+    int64_t standby_since = ms;
+    ms += 59000;
+    utc += 59;
+    gbs_smart_steam_resume(standby_since);
+    m = machine();
+    gbs_smart_steam_tick(&m);
+    assert(writes == 0 && gbs_smart_steam_status().phase == GBS_STEAM_OUTSIDE);
+
+    // The evening session uses steam. The touchscreen stops polling overnight.
+    utc = morning + 10 * 3600;
+    assert(gbs_smart_steam_init() == ESP_OK);
+    m = machine();
+    gbs_smart_steam_tick(&m);
+    assert(writes == 0 && gbs_smart_steam_status().phase == GBS_STEAM_READY);
+    assert(gbs_smart_steam_status().target);
+    standby_since = ms;
+    ms += 14 * 3600 * INT64_C(1000);
+    utc += 14 * 3600;
+    cloud = (hub_cloud_snapshot_status_t){.has_cached_snapshot=true,.is_connected=true,
+        .machine_powered_on=true,.steam_enabled_known=true,.steam_enabled=true,
+        .boiler_observed_ms=ms-1};
+    m = machine();
+    m.ble.source_observed_ms = ms-1;
+    gbs_smart_steam_resume(standby_since);
+    gbs_smart_steam_tick(&m);
+    assert(writes == 0 && gbs_smart_steam_status().phase == GBS_STEAM_WAIT_MACHINE);
+
+    // A fresh Cloud observation can start the morning session without BLE.
+    cloud.boiler_observed_ms = ++ms;
+    brewing = true;
+    gbs_smart_steam_tick(&m);
+    assert(writes == 0 && gbs_smart_steam_status().phase == GBS_STEAM_WAIT_IDLE);
+    brewing = false;
+    lookup = HUB_COMMAND_LOOKUP_INFLIGHT;
+    gbs_smart_steam_tick(&m);
+    assert(writes == 1 && gbs_smart_steam_status().phase == GBS_STEAM_APPLYING);
+    assert(!gbs_smart_steam_status().target);
+    lookup = HUB_COMMAND_LOOKUP_COMPLETE;
+    command_result.ok = true;
+    cloud.steam_enabled = false;
+    cloud.boiler_observed_ms = ++ms;
+    gbs_smart_steam_tick(&m);
+    assert(writes == 1 && gbs_smart_steam_status().phase == GBS_STEAM_READY);
+
+    // A long wake within that same window still honors the manual decision.
+    gbs_smart_steam_manual_override();
+    gbs_smart_steam_tick(&m);
+    standby_since = ms;
+    ms += GBS_STEAM_SESSION_GAP_MS;
+    utc += GBS_STEAM_SESSION_GAP_MS / 1000;
+    gbs_smart_steam_resume(standby_since);
+    m = machine();
+    gbs_smart_steam_tick(&m);
+    assert(writes == 1 && gbs_smart_steam_status().phase == GBS_STEAM_MANUAL);
+}
+
 int main(void)
 {
     assert(gbs_smart_steam_init()==ESP_OK);
@@ -152,7 +221,8 @@ int main(void)
     assert(gbs_smart_steam_status().phase==GBS_STEAM_READY&&writes==4);
     gbs_smart_steam_manual_override();gbs_smart_steam_tick(&m);
     assert(gbs_smart_steam_status().phase==GBS_STEAM_MANUAL&&writes==4);
-    puts("Smart steam runtime: BLE/Cloud freshness, bounded reads, storage-before-send, confirmation, manual cancellation and no replay PASS");
+    test_grinder_standby_wake();
+    puts("Smart steam runtime: BLE/Cloud freshness, bounded reads, storage-before-send, confirmation, manual cancellation, no replay and grinder standby wake PASS");
 }
 '''
 

@@ -33,6 +33,7 @@ void gbs_ui_show(gbs_ui_page_t page);
 gbs_ui_page_t gbs_ui_page(void);
 bool gbs_ui_keep_awake(void);
 void gbs_ui_set_preferences(unsigned brightness, bool dim);
+void gbs_ui_set_grinder_follow(bool enabled);
 unsigned gbs_ui_brightness(void);
 bool gbs_ui_dim_enabled(void);
 

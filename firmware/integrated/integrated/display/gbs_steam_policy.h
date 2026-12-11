@@ -2,6 +2,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+enum { GBS_STEAM_SESSION_GAP_MS = 60000 };
+
 typedef enum {
     GBS_STEAM_DISABLED, GBS_STEAM_CLOCK, GBS_STEAM_WAIT_MACHINE,
     GBS_STEAM_OUTSIDE, GBS_STEAM_WAIT_IDLE, GBS_STEAM_APPLYING,

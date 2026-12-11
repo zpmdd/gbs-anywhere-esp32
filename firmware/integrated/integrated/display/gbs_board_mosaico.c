@@ -1,4 +1,5 @@
 #include "gbs_board_amoled216.h"
+#include "hub_grinder_standby.h"
 #include "gbs_mosaico_battery.h"
 #include "bsp/esp_mosaico.h"
 #include "driver/gpio.h"
@@ -45,6 +46,7 @@ static StaticQueue_t tone_queue_storage;
 static uint8_t tone_queue_buffer[4*sizeof(gbs_tone_t)];
 static atomic_uint audio_volume_percent,audio_played[4],audio_errors;
 static atomic_bool sleep_requested,sensors_parked,audio_busy;
+static atomic_bool panel_off;
 static RTC_DATA_ATTR bool sleep_waiting_release;
 static bool wake_tone_pending;
 
@@ -118,6 +120,49 @@ bool gbs_board_amoled216_buttons(int64_t now,bool blank,
     *user_key=gbs_device_button_update(&user_policy,gpio_get_level(BSP_BUTTON_AI_GPIO)==0,blank,now);
     *boot_key=gbs_device_button_update(&boot_policy,gpio_get_level(BSP_BUTTON_BOOT_GPIO)==0,blank,now);
     return user_policy.raw_down || user_policy.down || boot_policy.raw_down || boot_policy.down;
+}
+
+static void IRAM_ATTR ai_pressed(void *owner)
+{
+    BaseType_t wake = pdFALSE;
+    vTaskNotifyGiveFromISR((TaskHandle_t)owner, &wake);
+    if (wake) portYIELD_FROM_ISR();
+}
+
+bool gbs_board_mosaico_enable_ai_wake(void)
+{
+    esp_err_t err = gpio_install_isr_service(0);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return false;
+    return gpio_set_intr_type(BSP_BUTTON_AI_GPIO, GPIO_INTR_NEGEDGE) == ESP_OK
+        && gpio_isr_handler_add(BSP_BUTTON_AI_GPIO, ai_pressed, xTaskGetCurrentTaskHandle()) == ESP_OK;
+}
+
+bool gbs_board_mosaico_wait_ai(bool interrupt_ready)
+{
+    if (interrupt_ready) return ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(250)) != 0;
+    vTaskDelay(pdMS_TO_TICKS(40));
+    return gpio_get_level(BSP_BUTTON_AI_GPIO) == 0;
+}
+
+esp_err_t gbs_board_mosaico_panel_power(bool on)
+{
+    esp_err_t err=on ? bsp_display_on() : bsp_display_off();
+    if (err!=ESP_OK) return err;
+    if (on) {
+        /* Waking the CO5300 reinitializes MADCTL, even if gravity has not changed. */
+        err=set_panel_orientation(rotation.current);
+        if (err!=ESP_OK) {
+            (void)bsp_display_off();
+            return err;
+        }
+    }
+    atomic_store(&panel_off,!on);
+    return ESP_OK;
+}
+
+bool gbs_board_mosaico_panel_is_off(void)
+{
+    return atomic_load(&panel_off);
 }
 
 void gbs_board_amoled216_deinit(void)
@@ -216,6 +261,11 @@ static void sensors_task(void *unused)
             atomic_store(&sensors_parked,false);
         }
         int64_t now=esp_timer_get_time()/1000;
+        if (gbs_board_mosaico_panel_is_off()) {
+            if (imu_ready && bsp_imu_deinit() == ESP_OK) imu_ready=false;
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
         if (!imu_ready && now>=next_imu_retry) {
             imu_ready=init_imu(); next_imu_retry=now+5000;
         }
@@ -352,6 +402,7 @@ static void audio_task(void *unused)
     for (;;) {
         gbs_tone_t tone;
         xQueueReceive(tone_queue,&tone,portMAX_DELAY);
+        if (hub_grinder_standby_active()) continue;
         if (!atomic_load(&audio_volume_percent) || esp_timer_get_time()/1000<retry_after) continue;
         atomic_store(&audio_busy,true);
         if (atomic_load(&sleep_requested)) { atomic_store(&audio_busy,false); continue; }

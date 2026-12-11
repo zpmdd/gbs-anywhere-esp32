@@ -74,7 +74,7 @@ enum { BG = 0x101610, SURFACE = 0x202420, LINE = 0x343734, TEXT = 0xf4f0e4, MUTE
 #endif
 enum { BACK = 100, MINUS, PLUS, APPLY, CONFIRM, DISCARD, KEEP,
        MODE_MONITOR, MODE_ACTIVE, BRIGHTNESS, DIM, DISPLAY_SAVE, STEAM_TOGGLE,
-       ROTATION_TOGGLE, SOUND_VOLUME, SOUND_SAVE, SCALE_REFRESH, DIM_SAVE, SMART_STEAM_TOGGLE,
+       ROTATION_TOGGLE, SOUND_VOLUME, SOUND_SAVE, SCALE_REFRESH, DIM_SAVE, SMART_STEAM_TOGGLE, GRINDER_FOLLOW_SAVE,
        DATA_REFRESH, DATA_PREVIOUS, DATA_NEXT, PLAN_ENABLED, PLAN_STEAM, PLAN_APPLY, PLAN_SEND,
        HOUR_MINUS, HOUR_PLUS, MINUTE_MINUS, MINUTE_PLUS, PRESET = 200, CHOICE = 400, DATA_ROW = 500, PLAN_DAY = 600 };
 enum { F_COFFEE, F_COFFEE_TARGET, F_STEAM, F_STEAM_CURRENT, F_STEAM_TARGET, F_WEIGHT, F_STAGE,
@@ -105,7 +105,7 @@ static struct {
     double previous_weight;
     gbs_ui_page_t page, navigation_page, stack[12];
     unsigned depth, brightness;
-    bool dim, dirty, discard, confirm, conflict;
+    bool dim, follow_grinder, dirty, discard, confirm, conflict;
     double draft, initial, requested;
     uint32_t edit_revision, request_id;
     gbs_ui_control_t control;
@@ -524,9 +524,12 @@ static void event(lv_event_t *e)
         if(!ok) queue_tone(GBS_TONE_FAILURE);
         return;
     }
-    if(a==DIM_SAVE) {
-        bool ok=ui.submit&&ui.submit(GBS_ACTION_DIM,!ui.dim,0,NULL,ui.context);
-        if(ok) ui.dim=ui.dim_draft=!ui.dim;
+    if(a==DIM_SAVE || a==GRINDER_FOLLOW_SAVE) {
+        bool follow=a==GRINDER_FOLLOW_SAVE;
+        bool value=!(follow?ui.follow_grinder:ui.dim);
+        bool ok=ui.submit&&ui.submit(follow?GBS_ACTION_GRINDER_FOLLOW:GBS_ACTION_DIM,value,0,NULL,ui.context);
+        if(ok && follow) ui.follow_grinder=value;
+        if(ok && !follow) ui.dim=ui.dim_draft=value;
         queue_tone(ok?GBS_TONE_SUCCESS:GBS_TONE_FAILURE);
         snprintf(ui.preference_notice,sizeof(ui.preference_notice),"%s",ok?"已保存":"保存失败，请重试");ui.preference_notice_until=ui.now+2500;render();return;
     }
@@ -1889,6 +1892,7 @@ bool gbs_ui_keep_awake(void) { return gbs_ui_busy(&ui.bridge, ui.control, ui.con
 void gbs_ui_set_preferences(unsigned brightness, bool dim) { ui.brightness = brightness >= 25 && brightness <= 100 ? brightness : DEFAULT_BRIGHTNESS; ui.dim = dim; }
 unsigned gbs_ui_brightness(void) { return ui.brightness; }
 bool gbs_ui_dim_enabled(void) { return ui.dim; }
+void gbs_ui_set_grinder_follow(bool enabled) { ui.follow_grinder=enabled; }
 
 void gbs_ui_set_device(const gbs_device_status_t *device)
 {

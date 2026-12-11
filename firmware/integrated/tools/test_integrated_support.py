@@ -321,14 +321,15 @@ GRINDER_IO = r'''
 #define ESP_LOGI(...) ((void)0)
 struct cJSON { int unused; };
 static struct { char serial[65],grinder_host[16]; } gbs_config={"SYNTHETIC","192.0.2.1"};
-static struct { char operation[24];int http_status;esp_err_t transport; } gbs_grinder_request;
+static struct { char operation[24];int http_status;esp_err_t transport;bool endpoint_unreachable; } gbs_grinder_request;
 static int calls,ends;
 static bool busy,wrong,fail,locked,rebound;
 esp_err_t hub_config_get_machine_selection_identity(hub_machine_selection_identity_t *s) { strcpy(s->serial_number,wrong?"OTHER":"SYNTHETIC");return ESP_OK; }
 bool hub_config_machine_selection_matches(const hub_machine_selection_identity_t *s) { assert(!strcmp(s->serial_number,"SYNTHETIC"));return !rebound; }
 esp_err_t hub_cloud_background_io_begin(void) { assert(!locked);locked=!busy;return busy?ESP_ERR_TIMEOUT:ESP_OK; }
 void hub_cloud_background_io_end(void) { assert(locked);locked=false;++ends; }
-static esp_err_t request(const char *url,const cJSON *body,int *status,cJSON **reply) {
+static esp_err_t request(const char *url,const cJSON *body,int *status,cJSON **reply,bool *unreachable) {
+    *unreachable=false;
     assert(locked&&strstr(url,"/grinderApi/brewDone")&&body);++calls;*status=200;static cJSON r;*reply=&r;return fail?ESP_ERR_TIMEOUT:ESP_OK;
 }
 static bool string_field(const cJSON *j,const char *key,char *out,size_t n,bool empty) { (void)n;(void)empty;assert(j&&!strcmp(key,"status"));strcpy(out,"Ok");return true; }

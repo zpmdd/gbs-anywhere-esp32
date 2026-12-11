@@ -6,6 +6,9 @@
 #include <string.h>
 #include <sys/time.h>
 #include "esp_http_client.h"
+#ifdef HUB_MOSAICO
+#include "esp_tls_errors.h"
+#endif
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -106,8 +109,9 @@ static esp_err_t receive(esp_http_client_event_t *event)
 }
 
 static esp_err_t request(const char *url,
-                         const cJSON *body, int *http_status, cJSON **json)
+                         const cJSON *body, int *http_status, cJSON **json, bool *unreachable)
 {
+    if (unreachable) *unreachable = false;
     *http_status = 0; *json = NULL;
     response_t response = {0};
     esp_http_client_config_t config = {
@@ -128,6 +132,18 @@ static esp_err_t request(const char *url,
     if (err == ESP_OK && encoded) err = esp_http_client_set_post_field(client, encoded, strlen(encoded));
     if (err == ESP_OK) err = esp_http_client_perform(client);
     *http_status = esp_http_client_get_status_code(client);
+#ifdef HUB_MOSAICO
+    if (unreachable && err == ESP_ERR_HTTP_CONNECT) {
+        int tls_code = 0, flags = 0;
+        int socket_error = esp_http_client_get_errno(client);
+        esp_err_t tls_error = esp_http_client_get_and_clear_last_tls_error(client, &tls_code, &flags);
+        *unreachable = flags == 0 && tls_code == 0
+            && (tls_error == ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST
+                || tls_error == ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT
+                || socket_error == ETIMEDOUT || socket_error == EHOSTUNREACH
+                || socket_error == ECONNREFUSED);
+    }
+#endif
     if (err == ESP_OK && (response.failed || !esp_http_client_is_complete_data_received(client)))
         err = ESP_ERR_INVALID_RESPONSE;
     if (err == ESP_OK && response.used) {
@@ -192,7 +208,7 @@ esp_err_t gbs_grinder(const char *endpoint, const cJSON *body, cJSON **reply, ch
         strcpy(status, "MachineSelectionChanged");
         return ESP_ERR_INVALID_STATE;
     }
-    err = request(url, body, &http_status, reply);
+    err = request(url, body, &http_status, reply, &gbs_grinder_request.endpoint_unreachable);
     hub_cloud_background_io_end();
     if (err == ESP_OK && !string_field(*reply, "status", status, 80, false)) err = ESP_ERR_INVALID_RESPONSE;
     if (err == ESP_OK && !gbs_reply_valid(http_status, status)) err = ESP_ERR_INVALID_RESPONSE;

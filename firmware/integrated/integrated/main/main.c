@@ -1,5 +1,13 @@
 #include "network.h"
 #include "recipe_follow.h"
+#ifdef HUB_MOSAICO
+#include "hub_grinder_standby.h"
+#ifndef GBS_WORKER_TEST
+#include "hub_touchscreen.h"
+#include "hub_ble.h"
+#include "hub_state_keeper.h"
+#endif
+#endif
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -96,6 +104,12 @@ static esp_err_t read_coffee(gbs_coffee_t *coffee)
 
 static void add_display_state(cJSON *j)
 {
+#ifdef HUB_MOSAICO
+    cJSON_AddBoolToObject(j, "follow_enabled", hub_grinder_follow_enabled());
+    cJSON_AddBoolToObject(j, "grinder_standby", hub_grinder_standby_active());
+    cJSON_AddNumberToObject(j, "standby_failures", hub_grinder_standby_failures());
+    cJSON_AddBoolToObject(j, "wifi_power_save", hub_wifi_modem_sleep());
+#endif
     cJSON_AddNumberToObject(j, "uptime_ms", esp_timer_get_time() / 1000);
     cJSON_AddBoolToObject(j, "have_job", have_job);
     cJSON_AddBoolToObject(j, "pending", pending);
@@ -309,6 +323,26 @@ static void send_answer(void)
     }
 }
 
+#ifdef HUB_MOSAICO
+static void observe_grinder(esp_err_t err)
+{
+    hub_grinder_probe_t result = HUB_PROBE_INCONCLUSIVE;
+    if (!hub_wifi_station_has_ip()) result = HUB_PROBE_NETWORK_DOWN;
+    else {
+        if (gbs_grinder_request.http_status >= 100 && (err == ESP_OK || err == ESP_ERR_INVALID_RESPONSE))
+            result = HUB_PROBE_REACHABLE;
+        else if (!strcmp(api_status, "TransportError") && gbs_grinder_request.endpoint_unreachable)
+            result = HUB_PROBE_UNREACHABLE;
+    }
+    if (hub_grinder_standby_observe(result, esp_timer_get_time() / 1000)
+        && !have_job && hub_touchscreen_begin_sleep()) {
+        hub_grinder_standby_confirm();
+        hub_touchscreen_end_sleep();
+    }
+    hub_wifi_follow_standby(hub_grinder_standby_active());
+}
+#endif
+
 static void jobs_tick(void)
 {
     cJSON *request = cJSON_CreateObject(), *reply = NULL;
@@ -317,6 +351,9 @@ static void jobs_tick(void)
         cJSON_Delete(request); return;
     }
     esp_err_t err = grinder_call("brewJobs", request, &reply);
+#ifdef HUB_MOSAICO
+    observe_grinder(err);
+#endif
     if (!strcmp(api_status, "LocalBusy")) { cJSON_Delete(reply); return; }
     if (err == ESP_OK && gbs_grinder_request.http_status == 403 && !gbs_job_error(api_status)) {
         int64_t now = esp_timer_get_time();
@@ -336,6 +373,10 @@ static void jobs_tick(void)
         note_health(&grinder_health, false, &gbs_grinder_request, ESP_ERR_INVALID_RESPONSE, "InvalidJobs");
         cJSON_Delete(reply); return;
     }
+#ifdef HUB_MOSAICO
+    /* Presence is local; accepting work still needs a trustworthy clock. */
+    if (gbs_now_ms() < 1735689600000LL) { cJSON_Delete(reply); return; }
+#endif
     const cJSON *item;
     gbs_job_t job, newest = {0};
     bool fresh = false, listed = false, changed = false;
@@ -378,11 +419,20 @@ static void jobs_tick(void)
         } else accepted = true; // A lost accept reply is reconciled by the next job list, as in PR16.
         cJSON_Delete(reply); return;
     }
-    if (!fresh || !cloud_initialized) { cJSON_Delete(reply); return; }
+    if (!fresh) { cJSON_Delete(reply); return; }
+    if (!cloud_initialized) {
+#ifdef HUB_MOSAICO
+        /* The first post-standby list can already contain this cup. */
+        if (!hub_grinder_follow_bound() || gbs_cloud_connect() != ESP_OK) { cJSON_Delete(reply); return; }
+#else
+        cJSON_Delete(reply); return;
+#endif
+    }
     // A successful baseline is mandatory before any new job can be accepted.
     gbs_coffee_t before;
     err = read_coffee(&before);
     if (err != ESP_OK || !atomic_load(&desired_active)) { cJSON_Delete(reply); return; }
+    cloud_initialized = true;
     latest = before;
     int64_t now = gbs_now_ms();
     if (before.time_ms > now + 120000) {
@@ -468,18 +518,65 @@ static void apply_mode(void)
     ESP_LOGI(TAG, "mode=%s; taking a fresh baseline", active ? "active" : "monitor");
 }
 
+static void poll_jobs(int64_t now)
+{
+    jobs_tick();
+    unsigned seconds = pairing_problem ? 60 : grinder_health.ok ? (active ? 2 : 5) :
+                       gbs_retry_seconds(grinder_health.failures);
+    int64_t finished = esp_timer_get_time();
+#ifdef HUB_MOSAICO
+    if (hub_grinder_standby_active()) {
+        next_jobs = now + 5000000;
+        if (next_jobs < finished + 250000) next_jobs = finished + 250000;
+        return;
+    }
+#else
+    (void)now;
+#endif
+    next_jobs = finished + (int64_t)seconds * 1000000;
+}
+
 static void worker(void *unused)
 {
     (void)unused;
     int64_t next_cloud = 0, next_status = 0;
+#ifdef HUB_MOSAICO
+    bool background_parked = false;
+    // The worker is started only after the persisted grinder configuration loads.
+    hub_grinder_follow_bind(true);
+#endif
     for (;;) {
         atomic_store(&wifi_online, hub_wifi_station_has_ip());
         apply_mode();
         if(atomic_load(&admission)==2) { publish("maintenance"); vTaskDelay(pdMS_TO_TICKS(500)); continue; }
         int64_t now = esp_timer_get_time();
+#ifdef HUB_MOSAICO
+        hub_wifi_follow_standby(hub_grinder_standby_active());
+        if (background_parked && !hub_grinder_standby_active()) {
+            background_parked = false;
+            hub_ble_wake_worker();
+            hub_state_keeper_request_recovery();
+        }
+#endif
         if (!atomic_load(&wifi_online)) {
+#ifdef HUB_MOSAICO
+            hub_grinder_standby_observe(HUB_PROBE_NETWORK_DOWN, now / 1000);
+#endif
             publish("wifi_waiting"); vTaskDelay(pdMS_TO_TICKS(1000)); continue;
         }
+        bool polled = false;
+#ifdef HUB_MOSAICO
+        if (hub_grinder_follow_bound()) {
+            if (now >= next_jobs) { poll_jobs(now); polled = true; }
+            if (hub_grinder_standby_active()) {
+                background_parked = true;
+                cloud_initialized = false;
+                next_cloud = 0;
+                if (polled) publish("grinder_standby");
+                vTaskDelay(pdMS_TO_TICKS(250)); continue;
+            }
+        }
+#endif
         if (gbs_now_ms() < 1735689600000LL) {
             publish("clock_waiting"); vTaskDelay(pdMS_TO_TICKS(1000)); continue;
         }
@@ -492,12 +589,7 @@ static void worker(void *unused)
             if (cloud_initialized) ESP_LOGI(TAG, "cloud connected; latest ms=%" PRIu32 " mg=%" PRIu32,
                                            latest.duration_ms, latest.mass_mg);
         }
-        if (now >= next_jobs) {
-            jobs_tick();
-            unsigned seconds = pairing_problem ? 60 : grinder_health.ok ? (active ? 2 : 5) :
-                               gbs_retry_seconds(grinder_health.failures);
-            next_jobs = esp_timer_get_time() + (int64_t)seconds * 1000000;
-        }
+        if (!polled && now >= next_jobs) poll_jobs(now);
         if (have_job && !pending && esp_timer_get_time() >= job_deadline_us) {
             gbs_coffee_t empty = {0};
             prepare_answer(&empty, true); send_answer();
@@ -563,6 +655,15 @@ static esp_err_t grinder_startup_failure(const char *stage, esp_err_t error)
 
 esp_err_t hub_grinder_start(void)
 {
+#ifdef HUB_MOSAICO
+    nvs_handle_t display_nvs;
+    uint8_t follow = 1;
+    if (nvs_open("gbs_display", NVS_READONLY, &display_nvs) == ESP_OK) {
+        (void)nvs_get_u8(display_nvs, "follow_grinder", &follow);
+        nvs_close(display_nvs);
+    }
+    hub_grinder_follow_enable(follow == 1);
+#endif
     state_mutex = xSemaphoreCreateMutex();
     if (!state_mutex) return grinder_startup_failure("state_mutex", ESP_ERR_NO_MEM);
     strcpy(state_json,"{\"phase\":\"booting\"}");

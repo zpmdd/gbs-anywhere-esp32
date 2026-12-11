@@ -481,6 +481,30 @@ an ACK, storage-before-send failure, manual
 priority/cancellation, reboot persistence, and the native 480 x 480 screens.
 Hardware power-on/steam switching is a separate acceptance step after installation.
 
+### Grinder-follow standby
+
+Open **Settings → Display & Sound → Follow grinder** (`跟随磨豆机`) on the
+S31 to choose whether the display follows the paired grinder. When the grinder
+is confirmed offline and the coffee workflow is idle, the panel turns off and
+Wi-Fi uses modem sleep. The hub keeps checking grinder presence. On return, it
+restores display brightness and orientation and resumes Bluetooth and Cloud
+state updates. Disabling Follow grinder makes the normal auto-dim setting
+available in the same menu.
+
+Steam observations pause in grinder-follow standby. An overnight standby could
+leave the evening session in memory and skip the morning steam-off command.
+After a pause of at least 60 seconds, the S31 now
+waits for a new Bluetooth or Cloud machine observation and evaluates the
+current window. Short pauses keep the existing session. A recorded manual
+choice still takes priority for its window.
+
+On December 11, the local S31 OTA build `3aa2e66e` applied the morning rule
+after its restart. The Mini R reported the steam boiler disabled through Cloud
+readback, and the live S31 screen showed **Steam off**. The regression replays
+the afternoon-to-morning standby transition, rejects old observations and
+checks manual priority. A physical overnight run on this revision remains
+pending.
+
 ### Installation check, 2026-11-02
 
 Application build `e49a44c8` was installed on the S31 by USB into the existing

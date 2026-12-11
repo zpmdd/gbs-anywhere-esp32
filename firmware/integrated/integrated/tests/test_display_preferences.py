@@ -8,7 +8,7 @@ import tempfile
 
 source = (Path(__file__).resolve().parents[1] / "display/gbs_display.c").read_text()
 submit = "static bool submit(" + source.split("static bool submit(", 1)[1].split("\nstatic bool read_data(", 1)[0]
-loader = "static void load_device_preferences(" + source.split("static void load_device_preferences(", 1)[1].split("\n#endif", 1)[0]
+loader = "static void load_device_preferences(" + source.split("static void load_device_preferences(", 1)[1].split("\n}", 1)[0] + "\n}\n"
 model = (Path(__file__).resolve().parents[1] / "display/gbs_ui_model.c").read_text()
 validator = "bool gbs_ui_variable_weight_valid(" + model.split("bool gbs_ui_variable_weight_valid(", 1)[1].split("\n}", 1)[0] + "\n}\n"
 harness = r'''

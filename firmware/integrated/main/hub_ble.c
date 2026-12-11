@@ -1,4 +1,5 @@
 #include "hub_ble.h"
+#include "hub_grinder_standby.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -3618,6 +3619,10 @@ static void hub_ble_worker_task(void *param)
             continue;
         }
 
+        if (hub_grinder_standby_active()) {
+            full_read_delay_ms = 2000;
+            continue;
+        }
         if (!hub_ble_configured()) {
             hub_brew_timer_update_source_stale(esp_timer_get_time());
             full_read_delay_ms = ble_worker_retry_delay_ms(ble_state.consecutive_failures);
@@ -3667,6 +3672,13 @@ esp_err_t hub_ble_start_worker(void)
     }
     return ESP_OK;
 }
+
+#ifdef HUB_MOSAICO
+void hub_ble_wake_worker(void)
+{
+    if (ble_worker_handle) xTaskNotifyGive(ble_worker_handle);
+}
+#endif
 
 bool hub_ble_configured(void)
 {

@@ -4,6 +4,8 @@
 #ifdef HUB_MOSAICO
 #include "hub_touchscreen.h"
 #include "gbs_smart_steam.h"
+#include "hub_grinder_standby.h"
+#include "hub_wifi.h"
 #include "esp_sleep.h"
 #endif
 #include "driver/gpio.h"
@@ -55,6 +57,11 @@ static DMA_ATTR lv_color_t buffer2[WIDTH*ROWS];
 #endif
 static char *snapshot;
 static unsigned backlight;
+#ifdef HUB_MOSAICO
+static atomic_uint actual_brightness;
+static atomic_bool automatic_rotation;
+static atomic_uint physical_orientation, panel_wake_restores;
+#endif
 static int64_t last_input;
 #ifdef HUB_AMOLED_216
 static bool touch_down;
@@ -132,15 +139,22 @@ bool gbs_display_diagnostics_json(char *buffer,size_t size)
         audio.success,audio.failure,audio.notice,audio.errors,audio.volume_percent,atomic_load(&variable_weight));
     if (board_count<0 || (size_t)board_count>=sizeof(board)) return false;
 #ifdef HUB_MOSAICO
+    static const char *const usb_sides[]={"right","bottom","left","top"};
     int extra=snprintf(board+board_count,sizeof(board)-(size_t)board_count,
         ",\"gaugeValid\":%s,\"batteryVoltageMv\":%u,\"batteryCurrentMa\":%d,"
         "\"batteryAverageCurrentMa\":%d,\"batteryRemainingMah\":%u,\"batteryFullMah\":%u,"
         "\"batteryDesignMah\":%u,\"gaugeOperation\":%u,\"batteryProfileReady\":%s,"
-        "\"batteryProfileAttempts\":%u,\"wakeCauses\":%lu",
+        "\"batteryProfileAttempts\":%u,\"wakeCauses\":%lu,\"followGrinder\":%s,\"grinderStandby\":%s,"
+        "\"panelOff\":%s,\"brightnessPercent\":%u,\"wifiModemSleep\":%s,"
+        "\"rotationAuto\":%s,\"rotationUsbSide\":\"%s\",\"panelWakeRestores\":%u",
         pmu.gauge_valid?"true":"false",pmu.voltage_mv,pmu.current_ma,pmu.average_current_ma,
         pmu.remaining_mah,pmu.full_mah,pmu.design_mah,pmu.operation,
         pmu.profile_ready?"true":"false",pmu.profile_attempts,
-        (unsigned long)esp_sleep_get_wakeup_causes());
+        (unsigned long)esp_sleep_get_wakeup_causes(),hub_grinder_follow_enabled()?"true":"false",
+        hub_grinder_standby_active()?"true":"false",gbs_board_mosaico_panel_is_off()?"true":"false",
+        atomic_load(&actual_brightness),hub_wifi_modem_sleep()?"true":"false",
+        atomic_load(&automatic_rotation)?"true":"false",usb_sides[atomic_load(&physical_orientation)],
+        atomic_load(&panel_wake_restores));
     if(extra<0 || (size_t)extra>=sizeof(board)-(size_t)board_count) return false;
 #endif
 #else
@@ -205,8 +219,14 @@ static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
     esp_lcd_touch_point_data_t point={0}; uint8_t count=0;
     static lv_point_t position;
     esp_err_t err=esp_lcd_touch_read_data(touch);
+    bool no_new_report=false;
+#ifdef HUB_MOSAICO
+    /* A CST9220 ACK-only frame leaves the driver's previous contacts cached. */
+    no_new_report=err==ESP_ERR_NOT_FINISHED;
+#endif
 #ifdef HUB_AMOLED_216
-    bool idle=gbs_device_touch_idle(&touch_policy,err==ESP_ERR_INVALID_RESPONSE,!gbs_board_amoled216_touch_active());
+    bool idle=gbs_device_touch_idle(&touch_policy,no_new_report || err==ESP_ERR_INVALID_RESPONSE,
+                                    !gbs_board_amoled216_touch_active());
     if(idle) {
         /* CST9220 may have no report before its first touch. Do not consume
          * cached coordinates or manufacture release of a held gesture. */
@@ -215,12 +235,16 @@ static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
     } else
 #endif
     if(err==ESP_OK) err=esp_lcd_touch_get_data(touch,&point,&count,1);
-    if(err!=ESP_OK) atomic_fetch_add(&touch_errors,1);
+    if(err!=ESP_OK && !no_new_report) atomic_fetch_add(&touch_errors,1);
     bool down=err==ESP_OK&&count&&map_touch(point.x,point.y,&position);
 #ifdef HUB_AMOLED_216
     bool trusted=err==ESP_OK && (!count || down);
-    atomic_store(&touch_last_error,err==ESP_OK && !trusted?ESP_ERR_INVALID_RESPONSE:err);
-    if(err==ESP_OK && !trusted) atomic_fetch_add(&touch_errors,1);
+    esp_err_t sample_error=no_new_report?ESP_OK:err;
+    if(err==ESP_OK && !trusted) {
+        sample_error=ESP_ERR_INVALID_RESPONSE;
+        atomic_fetch_add(&touch_errors,1);
+    }
+    atomic_store(&touch_last_error,sample_error);
     bool may_wake=!touch_policy.wake_gesture && !touch_policy.inhibited;
     gbs_device_touch_update(&touch_policy,trusted,down,position.x,position.y,manual_sleep || backlight<gbs_ui_brightness());
     down=touch_policy.physical_down;
@@ -261,6 +285,9 @@ static bool submit(gbs_ui_action_t action,double value,uint32_t request_id,const
     const char *key=NULL;
     if(action==GBS_ACTION_BRIGHTNESS) key="brightness";
     else if(action==GBS_ACTION_DIM) key="dim";
+#ifdef HUB_MOSAICO
+    else if(action==GBS_ACTION_GRINDER_FOLLOW && (value==0 || value==1)) key="follow_grinder";
+#endif
 #ifdef HUB_AMOLED_216
     else if(action==GBS_ACTION_ROTATION_AUTO) key="rotate_auto";
     else if(action==GBS_ACTION_SOUND) {
@@ -279,12 +306,18 @@ static bool submit(gbs_ui_action_t action,double value,uint32_t request_id,const
 #ifdef HUB_AMOLED_216
     uint8_t stored;
     if(nvs_get_u8(nvs,key,&stored)==ESP_OK && stored==(uint8_t)value) {
+#ifdef HUB_MOSAICO
+        if(action==GBS_ACTION_GRINDER_FOLLOW) hub_grinder_follow_enable(value!=0);
+#endif
         if(action==GBS_ACTION_WEIGHT_PRESET) atomic_store(&variable_weight,(unsigned)value);
         nvs_close(nvs); return true;
     }
 #endif
     err=nvs_set_u8(nvs,key,(uint8_t)value);
     if(err==ESP_OK) err=nvs_commit(nvs);
+#ifdef HUB_MOSAICO
+    if(err==ESP_OK && action==GBS_ACTION_GRINDER_FOLLOW) hub_grinder_follow_enable(value!=0);
+#endif
 #ifdef HUB_AMOLED_216
     if(err==ESP_OK && action==GBS_ACTION_WEIGHT_PRESET) atomic_store(&variable_weight,(unsigned)value);
 #endif
@@ -317,6 +350,9 @@ static void load_device_preferences(void)
         nvs_close(nvs);
     }
     gbs_ui_set_device_preferences(auto_rotate==1,volume);
+#ifdef HUB_MOSAICO
+    atomic_store(&automatic_rotation,gbs_ui_rotation_auto());
+#endif
     gbs_ui_set_variable_weight(weight);
     atomic_store(&variable_weight,gbs_ui_variable_weight());
 }
@@ -374,6 +410,11 @@ static void task(void *unused)
         nvs_get_u8(nvs,"brightness",&brightness); nvs_get_u8(nvs,"dim",&dim); nvs_close(nvs);
     }
     gbs_ui_set_preferences(brightness,dim!=0);
+#ifdef HUB_MOSAICO
+    gbs_ui_set_grinder_follow(hub_grinder_follow_enabled());
+    bool ai_interrupt=gbs_board_mosaico_enable_ai_wake();
+    bool offline_settings=false;
+#endif
 #ifdef HUB_AMOLED_216
     load_device_preferences();
     gbs_ui_set_scale_refresh(refresh_scale);
@@ -386,6 +427,32 @@ static void task(void *unused)
     last_input=previous;
     for(;;) {
         int64_t now=esp_timer_get_time()/1000;
+#ifdef HUB_MOSAICO
+        bool standby=hub_grinder_standby_active();
+        if (!standby || gbs_ui_page()==GBS_PAGE_HOME || now-last_input>=120000) offline_settings=false;
+        if (standby && !offline_settings) {
+            if (!gbs_board_mosaico_panel_is_off()) {
+                if (draw.flushing) { vTaskDelay(1); continue; }
+                if (gbs_board_mosaico_panel_power(false)!=ESP_OK) { vTaskDelay(pdMS_TO_TICKS(250)); continue; }
+                atomic_store(&actual_brightness,0);
+                backlight=0;
+                (void)ulTaskNotifyTake(pdTRUE,0);
+            }
+            if (!gbs_board_mosaico_wait_ai(ai_interrupt)) continue;
+            offline_settings=true;
+            last_input=esp_timer_get_time()/1000;
+            gbs_ui_show(GBS_PAGE_DISPLAY);
+        }
+        if (gbs_board_mosaico_panel_is_off()) {
+            if (gbs_board_mosaico_panel_power(true)!=ESP_OK) { vTaskDelay(pdMS_TO_TICKS(250)); continue; }
+            atomic_fetch_add(&panel_wake_restores,1);
+            manual_sleep=false;
+            previous=last_input=now=esp_timer_get_time()/1000;
+            next_poll=next_render=0;
+            lv_indev_wait_release(pointer_input);
+            lv_obj_invalidate(lv_scr_act());
+        }
+#endif
         int64_t model_us=0;
         bool model_updated=false;
         if ((unsigned)(now-previous) > atomic_load(&loop_max_gap)) atomic_store(&loop_max_gap, (unsigned)(now-previous));
@@ -445,8 +512,13 @@ static void task(void *unused)
             else gbs_ui_toggle_rotation();
         }
         gbs_device_status_t device;
-        if(gbs_board_amoled216_tick(now,touch_down || keys_down,gbs_ui_rotation_auto(),gbs_ui_sound_volume(),gbs_ui_take_tone(),&device))
+        bool auto_rotate=gbs_ui_rotation_auto();
+        if(gbs_board_amoled216_tick(now,touch_down || keys_down,auto_rotate,gbs_ui_sound_volume(),gbs_ui_take_tone(),&device))
             lv_obj_invalidate(lv_scr_act());
+#ifdef HUB_MOSAICO
+        atomic_store(&automatic_rotation,auto_rotate);
+        atomic_store(&physical_orientation,device.orientation);
+#endif
         if(!have_device || memcmp(&device,&previous_device,sizeof(device))) {
             int64_t started=esp_timer_get_time();
             gbs_ui_set_device(&device); previous_device=device; have_device=true;
@@ -468,12 +540,20 @@ static void task(void *unused)
         atomic_store(&rendered_at,(unsigned)now);
         if(gbs_ui_keep_awake()) last_input=now;
         unsigned level=gbs_ui_backlight(gbs_ui_brightness(),gbs_ui_dim_enabled(),now-last_input,gbs_ui_keep_awake());
+#ifdef HUB_MOSAICO
+        if(hub_grinder_follow_bound()) level=gbs_ui_brightness();
+#endif
 #ifdef HUB_AMOLED_216
         if(manual_sleep) level=0;
 #endif
         if(level!=backlight) {
 #ifdef HUB_AMOLED_216
-            if(gbs_board_amoled216_brightness(level)==ESP_OK) backlight=level;
+            if(gbs_board_amoled216_brightness(level)==ESP_OK) {
+                backlight=level;
+#ifdef HUB_MOSAICO
+                atomic_store(&actual_brightness,level);
+#endif
+            }
 #else
             ledc_set_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_0,level*1023/100);
             ledc_update_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_0); backlight=level;

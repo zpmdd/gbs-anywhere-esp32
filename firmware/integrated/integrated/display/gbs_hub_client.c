@@ -1,4 +1,5 @@
 #include "gbs_hub_client.h"
+#include "hub_grinder_standby.h"
 #include "gbs_hub.h"
 #include "esp_heap_caps.h"
 #include "hub_touchscreen.h"
@@ -108,8 +109,21 @@ static void task(void *unused)
     const gbs_hub_io_t io={.exchange=exchange,.now=now,.wait=wait_ms,.reply=hub.reply,.reply_size=REPLY_SIZE,
         .response_stale=&hub.response_stale};
     int64_t next_poll=0;
+#ifdef HUB_TOUCHSCREEN
+    int64_t standby_since_ms=-1;
+#endif
     for(;;) {
         xSemaphoreTake(hub.mutex,portMAX_DELAY);
+        bool standby=hub_grinder_standby_active();
+#ifdef HUB_TOUCHSCREEN
+        if (standby && standby_since_ms<0) standby_since_ms=now(NULL);
+#endif
+        if (standby && !hub.queued) {
+            xSemaphoreGive(hub.mutex);
+            next_poll=0;
+            ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(1000));
+            continue;
+        }
         bool queued=hub.queued; hub.queued=false;
         bool schedule_queued=hub.schedule_queued; hub.schedule_queued=false;
         bool scale_refresh_queued=hub.scale_refresh_queued;
@@ -120,6 +134,12 @@ static void task(void *unused)
         for(unsigned i=0;i<GBS_DATA_COUNT;++i)
             if((hub.data_pending&(1u<<i))&&now(NULL)>=hub.data_poll[i]) { kind=i; break; }
         xSemaphoreGive(hub.mutex);
+#ifdef HUB_TOUCHSCREEN
+        if (!standby && standby_since_ms>=0) {
+            gbs_smart_steam_resume(standby_since_ms);
+            standby_since_ms=-1;
+        }
+#endif
         bool online=true; // Local Hub services also work without LAN or a wall clock.
         {
             hub_machine_selection_identity_t selected={0};
@@ -216,7 +236,7 @@ static void task(void *unused)
         machine=hub.machine;
         bool control_busy=hub.busy;
         xSemaphoreGive(hub.mutex);
-        if(!control_busy) gbs_smart_steam_tick(&machine);
+        if(!control_busy && !standby && !hub_grinder_standby_active()) gbs_smart_steam_tick(&machine);
 #endif
         ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(250));
     }

@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 esp_err_t gbs_smart_steam_init(void);
+void gbs_smart_steam_resume(int64_t standby_since_ms);
 void gbs_smart_steam_tick(const gbs_ui_machine_t *machine);
 esp_err_t gbs_smart_steam_enable(bool enabled);
 gbs_steam_status_t gbs_smart_steam_status(void);

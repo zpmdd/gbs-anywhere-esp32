@@ -25,6 +25,7 @@ static bool storage_ok, pending;
 static char request_id[HUB_COMMAND_REQUEST_ID_CAPACITY];
 static int64_t submitted_ms;
 static int64_t next_cloud_refresh_ms;
+static int64_t observation_not_before_ms;
 static atomic_bool enabled, manual_requested, allowed_cloud;
 static atomic_uint allowed_window;
 static atomic_llong allowed_until;
@@ -57,6 +58,7 @@ esp_err_t gbs_smart_steam_init(void)
     pending = false;
     submitted_ms = 0;
     next_cloud_refresh_ms = 0;
+    observation_not_before_ms = 0;
     atomic_store(&allowed_cloud, false);
     atomic_store(&allowed_window, 0); atomic_store(&manual_requested, false);
     mutex = xSemaphoreCreateMutex();
@@ -116,6 +118,20 @@ bool gbs_smart_steam_write_allowed(void)
         && !hub_grinder_busy() && !hub_brew_timer_is_brewing();
 }
 
+void gbs_smart_steam_resume(int64_t standby_since_ms)
+{
+    const int64_t resumed_ms = now_ms();
+    if (!mutex || resumed_ms - standby_since_ms < GBS_STEAM_SESSION_GAP_MS) return;
+    xSemaphoreTake(mutex, portMAX_DELAY);
+    // Grinder standby pauses machine observations. Start a new session with post-wake data.
+    policy.session = false;
+    policy.offline_since = 0;
+    observation_not_before_ms = resumed_ms;
+    next_cloud_refresh_ms = 0;
+    atomic_store(&allowed_window, 0);
+    xSemaphoreGive(mutex);
+}
+
 void gbs_smart_steam_tick(const gbs_ui_machine_t *m)
 {
     if (!mutex || xSemaphoreTake(mutex, pdMS_TO_TICKS(10)) != pdTRUE) return;
@@ -138,11 +154,14 @@ void gbs_smart_steam_tick(const gbs_ui_machine_t *m)
     bool clock_ready = !strcmp(hub_cloud_time_status(), "synchronized");
     bool fresh_ble = m->available && m->steam_enabled_known && m->ble.valid && m->ble.connected
         && m->ble.cached_fresh && m->ble.source_observed_ms > 0
+        && m->ble.source_observed_ms >= observation_not_before_ms
         && now >= m->ble.source_observed_ms && now - m->ble.source_observed_ms < 15000;
     hub_cloud_snapshot_status_t cloud = {0};
     hub_cloud_get_snapshot_status(&cloud);
     bool use_cloud = !fresh_ble;
-    bool fresh = fresh_ble || cloud_observation_fresh(&cloud, now);
+    bool fresh_cloud = cloud_observation_fresh(&cloud, now)
+        && cloud.boiler_observed_ms >= observation_not_before_ms;
+    bool fresh = fresh_ble || fresh_cloud;
     bool online = use_cloud ? cloud.is_connected && cloud.machine_powered_on : m->machine_mode == 1;
     bool steam_enabled = use_cloud ? cloud.steam_enabled : m->steam_enabled;
     int64_t observed_ms = use_cloud ? cloud.boiler_observed_ms : m->ble.source_observed_ms;

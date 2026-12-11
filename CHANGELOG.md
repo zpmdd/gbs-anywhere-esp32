@@ -1,5 +1,10 @@
 # Changelog
 
+## S31 branch documentation - 2026-12-11
+
+- Link the project overview to the S31 grinder-follow standby settings,
+  the smart-steam wake fix and the field confirmation. [S31 guide](https://github.com/zpmdd/gbs-anywhere-esp32/blob/codex/s31-mosaico-port/docs/MOSAICO.md#grinder-follow-standby)
+
 ## S31 branch documentation - 2026-12-08
 
 - Link the project overview to the ESP-Mosaico branch's recipe-weight update,

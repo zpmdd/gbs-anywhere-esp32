@@ -1,5 +1,24 @@
 /* Mosaico-only layout. The shared AMOLED code still supplies every status,
  * action, freshness decision, flow node and selected or pending preset. */
+LV_FONT_DECLARE(gbs_spacing_16)
+LV_FONT_DECLARE(gbs_spacing_18)
+
+static bool spacing_confirmed(void)
+{
+    return ui.bridge.grind_um10 && ui.bridge.recipe_um10;
+}
+
+static const char *spacing_caption(char *text, size_t size)
+{
+    if (ui.bridge.adjustment_checking) return "正在核对调磨";
+    if (!spacing_confirmed()) return "调磨状态未确认";
+    int change = (int)ui.bridge.recipe_um10 - ui.bridge.grind_um10;
+    if (!change) return "间距未变";
+    int amount = change < 0 ? -change : change;
+    snprintf(text, size, "%s %d.%d µm", change > 0 ? "已调粗" : "已调细", amount / 10, amount % 10);
+    return text;
+}
+
 static void night_header(void)
 {
     lv_obj_t *scr=lv_scr_act();
@@ -100,7 +119,14 @@ static void night_glance(gbs_ui_stage_t stage,const char *title,const char *subt
     refresh_hidden(am_separator,!pair);
     if(pair) night_reading(0,28,ui.bridge.result_grams);
     if(pair||single) night_reading(2,pair?141:28,ui.bridge.result_seconds);
-    if(received) {glyph=GBS_ICON_HELP_CIRCLE;accent=WARN;}
+    char spacing[48];
+    if(received) {
+        caption=spacing_caption(spacing,sizeof(spacing));
+        if(ui.bridge.adjustment_checking) {glyph=GBS_ICON_CLOCK;accent=MUTED;}
+        else if(spacing_confirmed()) {glyph=GBS_ICON_CHECK;accent=GREEN;}
+        else {glyph=GBS_ICON_HELP_CIRCLE;accent=WARN;}
+    }
+    refresh_font(ui.fields[F_GLANCE_CAPTION],received?&gbs_spacing_16:&gbs_font_16,0);
     if(ready) {glyph=GBS_ICON_FLOW_WAIT_GRINDER;accent=MUTED;}
     refresh_hidden(am_phase_question,!question);
     refresh_hidden(ui.phase_icon,metric||question);

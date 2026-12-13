@@ -183,7 +183,27 @@ def generate_detail_numbers(out, assets):
     return declarations
 
 
+def generate_spacing_fonts(out, assets):
+    # Small S31-only supplements with the existing body font as fallback.
+    symbols = '粗距µ→'
+    with tempfile.TemporaryDirectory(prefix='gbs-spacing-') as temp:
+        font = Path(temp) / 'NotoSpacing.ttf'
+        instance(assets / 'NotoSansSC-VF.ttf', font, symbols, 650)
+        for size in (16, 18):
+            path = out / 'fonts' / f'gbs_spacing_{size}.c'
+            base = f'gbs_font_{size}'
+            body = (path.parent / (base + '.c')).read_text()
+            convert(font, path, size, symbols, cjk=True)
+            text = path.read_text().replace('lv_font_montserrat_14', base)
+            for field in ('line_height', 'base_line'):
+                pattern = rf'\.{field} = [0-9]+'
+                text = re.sub(pattern, re.search(pattern, body)[0], text)
+            path.write_text('/* Noto Sans SC Variable, 650, SIL OFL 1.1. */\n' + text)
+
+
 def generate_fonts(out, assets, semibold_only=False, cjk_only=False):
+    if not semibold_only:
+        generate_spacing_fonts(out, assets)
     directory = out / 'fonts'
     ui_sources = ''.join((out / filename).read_text() for filename in
                          ('gbs_ui.c', 'gbs_ui_amoled.inc', 'gbs_ui_amoled_details.inc'))

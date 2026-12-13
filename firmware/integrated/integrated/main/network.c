@@ -457,10 +457,13 @@ static esp_err_t log_request(esp_http_client_handle_t *session, const char *path
     return err;
 }
 
-esp_err_t gbs_grinder_recipe(const char *uuid, gbs_recipe_match_t *match, unsigned *bytes, unsigned *elapsed_ms)
+// The existing Owner login and transport are shared by both read-only exports.
+// A download never changes the Generic WiFi request, receipt or connection health.
+static esp_err_t owner_export(const char *path, size_t limit, uint8_t **data, unsigned *bytes, int64_t *start)
 {
-    *bytes = *elapsed_ms = 0;
-    memset(match, 0, sizeof(*match));
+    *bytes = 0;
+    *data = NULL;
+    *start = 0;
     if (!gbs_pair_client_ready()) return ESP_ERR_INVALID_STATE;
     char password[65] = {0}; size_t length = sizeof(password);
     nvs_handle_t settings;
@@ -479,8 +482,8 @@ esp_err_t gbs_grinder_recipe(const char *uuid, gbs_recipe_match_t *match, unsign
         memset(body, 0, strlen(body)); free(body);
         return ESP_ERR_NOT_FINISHED; // No HTTP request started; allow the worker to yield and try admission again.
     }
-    int64_t start = esp_timer_get_time();
-    log_response_t r = {.limit = 4096, .deadline_us = start + 6000000};
+    *start = esp_timer_get_time();
+    log_response_t r = {.limit = 4096, .deadline_us = *start + 6000000};
     esp_http_client_handle_t session = NULL;
     if (err == ESP_OK) {
         err = log_request(&session, "login", body, &r);
@@ -489,14 +492,43 @@ esp_err_t gbs_grinder_recipe(const char *uuid, gbs_recipe_match_t *match, unsign
             err = ESP_ERR_INVALID_RESPONSE;
         cJSON_Delete(reply);
         if (r.data) memset(r.data, 0, r.size);
-        r.size = 0; r.limit = GBS_LOG_ZIP_LIMIT;
-        if (err == ESP_OK) err = log_request(&session, "download_machine_logs", NULL, &r);
+        r.size = 0; r.limit = limit;
+        if (err == ESP_OK) err = log_request(&session, path, NULL, &r);
         if (session) { esp_http_client_close(session); esp_http_client_cleanup(session); }
         hub_cloud_background_io_end();
         *bytes = (unsigned)r.size;
-        if (err == ESP_OK && uuid && !gbs_recipe_log_match(r.data, r.size, uuid, match)) err = ESP_ERR_INVALID_RESPONSE;
+        *data = r.data;
     }
-    *elapsed_ms = (unsigned)((esp_timer_get_time() - start) / 1000);
-    memset(body, 0, strlen(body)); free(body); free(r.data); memset(r.cookie, 0, sizeof(r.cookie));
+    memset(body, 0, strlen(body)); free(body); memset(r.cookie, 0, sizeof(r.cookie));
     return err;
 }
+
+esp_err_t gbs_grinder_recipe(const char *uuid, gbs_recipe_match_t *match, unsigned *bytes, unsigned *elapsed_ms)
+{
+    uint8_t *data;
+    int64_t start;
+    memset(match, 0, sizeof(*match));
+    esp_err_t err = owner_export("download_machine_logs", GBS_LOG_ZIP_LIMIT, &data, bytes, &start);
+    if (err == ESP_OK && uuid && !gbs_recipe_log_match(data, *bytes, uuid, match)) err = ESP_ERR_INVALID_RESPONSE;
+    *elapsed_ms = start ? (unsigned)((esp_timer_get_time() - start) / 1000) : 0;
+    free(data);
+    return err;
+}
+
+#ifdef HUB_MOSAICO
+esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, gbs_spacing_t *out)
+{
+    uint8_t *data;
+    unsigned bytes;
+    int64_t start;
+    esp_err_t err = owner_export("download_database", GBS_ADJUSTMENT_LIMIT, &data, &bytes, &start);
+    if (start && err == ESP_ERR_NOT_FINISHED) err = ESP_ERR_INVALID_RESPONSE;
+    if (err == ESP_OK && !gbs_adjustment_match(data, bytes, cup, out)) err = ESP_ERR_INVALID_RESPONSE;
+    if (data) {
+        volatile uint8_t *clear = data;
+        for (unsigned i = 0; i < bytes; ++i) clear[i] = 0;
+        free(data);
+    }
+    return err;
+}
+#endif

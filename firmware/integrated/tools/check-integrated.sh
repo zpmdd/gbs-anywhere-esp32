@@ -27,6 +27,11 @@ cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -DHUB_MOSAICO 
     integrated/main/logic.c main/hub_grinder_standby.c integrated/tests/test_worker.c \
     build-integrated-host/cJSON.o -lm -o build-integrated-host/test_mosaico_worker
 build-integrated-host/test_mosaico_worker
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -DHUB_MOSAICO \
+    -I integrated/main -I integrated/display -I "$json_dir" \
+    integrated/main/logic.c integrated/main/grind_adjustment.c integrated/display/gbs_ui_model.c \
+    integrated/tests/test_grind_adjustment.c build-integrated-host/cJSON.o -lm -o build-integrated-host/test_grind_adjustment
+python tools/test_grind_adjustment.py
 python integrated/tests/test_amoled_audio.py
 python integrated/tests/test_mosaico_orientation.py
 python integrated/tests/test_mosaico_power.py

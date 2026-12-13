@@ -32,3 +32,8 @@ esp_err_t gbs_grinder(const char *endpoint, const cJSON *body, cJSON **response,
                       char status[80]);
 esp_err_t gbs_grinder_recipe(const char *uuid, gbs_recipe_match_t *match,
                              unsigned *bytes, unsigned *elapsed_ms);
+
+#ifdef HUB_MOSAICO
+#include "grind_adjustment.h"
+esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, gbs_spacing_t *out);
+#endif

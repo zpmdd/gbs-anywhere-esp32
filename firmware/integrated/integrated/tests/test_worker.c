@@ -35,6 +35,21 @@ static gbs_coffee_t fake_coffee;
 static const char *ID = "11111111-1111-4111-8111-111111111111";
 static const char *NEW_ID = "33333333-3333-4333-8333-333333333333";
 
+#ifdef HUB_MOSAICO
+static unsigned spacing_calls;
+static esp_err_t spacing_error;
+esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, gbs_spacing_t *out)
+{
+    assert(!have_job && !pending && durable_ledger.successes == 1 && done_calls == 1);
+    assert(atomic_load(&admission) == 3 && !strcmp(cup->grind_uuid, last_job_uuid));
+    assert(!strcmp(cup->brew_uuid, last_receipt.brew_uuid));
+    assert(cup->duration_ms == 33052 && cup->mass_mg == 29800);
+    ++spacing_calls;
+    *out = (gbs_spacing_t){1320,1336};
+    return spacing_error;
+}
+#endif
+
 void test_log(const char *tag, const char *format, ...) { (void)tag; (void)format; }
 const char *esp_err_to_name(esp_err_t err) { return err == ESP_OK ? "ESP_OK" : "ESP_ERR_TIMEOUT"; }
 int64_t esp_timer_get_time(void) { return clock_us; }
@@ -116,6 +131,10 @@ static void reset(void)
     memset(&grinder_health, 0, sizeof(grinder_health)); memset(&cloud_health, 0, sizeof(cloud_health));
     memset(&latest, 0, sizeof(latest)); memset(&current, 0, sizeof(current));
     memset(&answer, 0, sizeof(answer)); event_uuid[0]=0;
+#ifdef HUB_MOSAICO
+    memset(&adjustment,0,sizeof(adjustment));
+    spacing_calls=0; spacing_error=ESP_OK;
+#endif
     memset(&last_receipt,0,sizeof(last_receipt)); job_accepts=0; job_last_accept_ms=result_observed_ms=0;
     receipt_staged=receipt_stored=fail_receipt=false; reply_type=reply_grind=NULL; done_latency_us=0;
     memset(&last_result, 0, sizeof(last_result)); last_job_uuid[0]=0;
@@ -426,11 +445,73 @@ static void feedback_receipts(void)
     puts("Grinder receipts: relist, measured timing, optional echoes, mismatches, no replay and restart passed");
 }
 
+#ifdef HUB_MOSAICO
+static void spacing_readback(void)
+{
+    for (unsigned scenario=0; scenario<6; ++scenario) {
+        reset(); listed_job=true; jobs_tick();
+        if (scenario==2) fail_done_reply=true;
+        if (scenario==3) reply_grind=NEW_ID;
+        if (scenario==4) fail_commit_after_done=true;
+        measured();
+        unsigned saved=commits;
+        adjustment_observe(); adjustment_tick(true);
+        assert(!spacing_calls && done_calls==1);
+        clock_us+=2000000;
+        if (scenario>=2 && scenario<=4) {
+            adjustment_observe(); adjustment_tick(true);
+            assert(!spacing_calls && !adjustment.checking && done_calls==1);
+            continue;
+        }
+        assert(adjustment.checking && ledger.successes==1);
+        local_busy=true; jobs_tick(); adjustment_tick(true);
+        assert(!spacing_calls);
+        local_busy=false; jobs_tick();
+        adjustment_tick(false);
+        idle_background_defer=true; adjustment_tick(true); idle_background_defer=false;
+        assert(hub_grinder_begin_maintenance()); adjustment_tick(true); hub_grinder_end_maintenance();
+        assert(!spacing_calls && adjustment.checking);
+        if (scenario==5) {
+            clock_us+=19000000; adjustment_observe(); adjustment_tick(true);
+            assert(!spacing_calls && !adjustment.checking && !adjustment.spacing.grind_um10);
+            continue;
+        }
+        spacing_error=ESP_ERR_NOT_FINISHED; adjustment_tick(true);
+        assert(spacing_calls==1 && adjustment.checking && !hub_grinder_busy());
+        spacing_error=scenario==1 ? ESP_ERR_TIMEOUT : ESP_OK;
+        adjustment_tick(true); adjustment_observe(); adjustment_tick(true);
+        assert(spacing_calls==2 && !adjustment.checking && !hub_grinder_busy());
+        assert(done_calls==1 && ledger.successes==1 && !strcmp(ledger.last_outcome,"success"));
+        assert(saved==commits && !memcmp(&durable_ledger,&ledger,sizeof(ledger)));
+        cJSON *j=cJSON_CreateObject(); add_display_state(j);
+        cJSON *a=cJSON_GetObjectItem(j,"adjustment");
+        assert(a && !strcmp(cJSON_GetObjectItem(a,"state")->valuestring,scenario?"unknown":"confirmed"));
+        assert(!strcmp(cJSON_GetObjectItem(a,"grind_uuid")->valuestring,ID));
+        if (scenario) assert(!cJSON_GetObjectItem(a,"grind_um10"));
+        else assert(cJSON_GetObjectItem(a,"grind_um10")->valueint==1320 &&
+                    cJSON_GetObjectItem(a,"recipe_um10")->valueint==1336);
+        cJSON_Delete(j);
+        if (!scenario) {
+            const char *first=ID;
+            ID=NEW_ID; listed_job=true; jobs_tick();
+            assert(have_job);
+            adjustment_observe(); adjustment_tick(true);
+            assert(!adjustment.grind[0] && !adjustment.spacing.grind_um10 && done_calls==1);
+            ID=first;
+        }
+        cold_boot(); adjustment_observe(); adjustment_tick(true);
+        assert(!adjustment.checking && !spacing_calls && !done_calls);
+    }
+    puts("S31 readback: committed success, failure isolation, expiry, new cup and restart passed");
+}
+#endif
+
 int main(void)
 {
     feedback_receipts();
 #ifdef HUB_MOSAICO
     power_follow();
+    spacing_readback();
 #endif
     long_cup_feedback();
     idle_coffee_scheduling();

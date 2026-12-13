@@ -1840,6 +1840,40 @@ static void approved_review(const char *directory)
     bridge.job=bridge.pending=bridge.recipe_current=false; bridge.job_id[0]=0;
     bridge.successes=1; bridge.result_grams=30.2; bridge.result_seconds=27.7;
     strcpy(bridge.outcome,"success"); approved_frame(directory,"06-complete",53000);
+#ifdef HUB_MOSAICO
+    assert(find_text(lv_scr_act(),"调磨状态未确认"));
+    bridge.adjustment_checking=true;
+    gbs_ui_set_bridge(&bridge); paint(); visible_labels(lv_scr_act());
+    assert(find_text(lv_scr_act(),"正在核对调磨"));
+    save_screen(directory,"adjustment-checking");
+    bridge.adjustment_checking=false;
+    bridge.grind_um10=1320; bridge.recipe_um10=1336;
+    bridge.result_grams=bridge.flow_result_grams=19.4;
+    bridge.result_seconds=bridge.flow_result_seconds=32.157;
+    machine.weight=machine.dose1=20; machine.dose_mode=1; gbs_ui_set_machine(&machine);
+    gbs_ui_set_bridge(&bridge); paint(); visible_labels(lv_scr_act());
+    assert(find_text(lv_scr_act(),"已调粗 1.6 µm") && !find_text(lv_scr_act(),"调磨状态未确认"));
+    save_screen(directory,"adjustment-coarser");
+    gbs_ui_show(GBS_PAGE_LINK); paint(); visible_labels(lv_scr_act());
+    assert(find_text(lv_scr_act(),"132.0") && find_text(lv_scr_act(),"133.6"));
+    save_screen(directory,"adjustment-link");
+    gbs_ui_show(GBS_PAGE_RECORD); paint(); visible_labels(lv_scr_act());
+    assert(find_text_containing(lv_scr_act(),"实磨 132.0 µm"));
+    save_screen(directory,"adjustment-record");
+    gbs_ui_show(GBS_PAGE_HOME);
+    bridge.grind_um10=1641; bridge.recipe_um10=1316;
+    bridge.result_seconds=bridge.flow_result_seconds=19.43;
+    gbs_ui_set_bridge(&bridge); gbs_scene_step(lv_tick_get()+5000); paint(); visible_labels(lv_scr_act());
+    assert(find_text(lv_scr_act(),"已调细 32.5 µm"));
+    save_screen(directory,"adjustment-finer");
+    bridge.recipe_um10=bridge.grind_um10;
+    gbs_ui_set_bridge(&bridge); paint(); visible_labels(lv_scr_act());
+    assert(find_text(lv_scr_act(),"间距未变"));
+    save_screen(directory,"adjustment-unchanged");
+    approved_job();
+    assert(!find_text(lv_scr_act(),"间距未变"));
+    assert(requests==controls&&data_requests==reads);
+#endif
 
     approved_reset(); approved_job(); strcpy(bridge.recipe_phase,"failed");
     approved_frame(directory,"07-recipe-failed",25000);

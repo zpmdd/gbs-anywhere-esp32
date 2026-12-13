@@ -481,6 +481,32 @@ an ACK, storage-before-send failure, manual
 priority/cancellation, reboot persistence, and the native 480 x 480 screens.
 Hardware power-on/steam switching is a separate acceptance step after installation.
 
+### Post-feedback spacing on the S31
+
+The home screen acknowledges a successful cup immediately. After that, a
+healthy idle job-list poll can admit one read-only Owner export. The S31
+uses the existing pinned connection settings and saved Owner access. It
+does not send another coffee result or make any grinder setting changes.
+A busy command, a new cup or unavailable Owner access can prevent this
+optional check. The check expires after 18 seconds and stays in RAM only.
+
+The E65W export must contain exactly one matching grind and brew event.
+The linked IDs, validity, protocol duration and mass must agree with the
+receipt. The last grind must still be this cup and the active recipe must
+still reference the same data and CPR. The inspector accepts a bounded
+UTF-8 SQLite snapshot with 4 KiB pages and the supported table layout.
+It reads the current grind spacing and saved recipe target in tenths of a
+micrometre. A larger target means coarser, a smaller one means finer.
+The detail screen shows both values. The next physical grind can differ
+slightly from the saved target.
+
+A missing, stale, ambiguous or unsupported snapshot leaves spacing
+unconfirmed. This has no effect on the prior acknowledgement, success
+counter, deduplication journal or delivery policy. The focused offline
+fixtures run through `sh tools/check-integrated.sh`. For a field check,
+record the first natural cup after installation and compare its matching
+receipt and the two spacing values. Keep raw exports and identifiers private.
+
 ### Grinder-follow standby
 
 Open **Settings → Display & Sound → Follow grinder** (`跟随磨豆机`) on the

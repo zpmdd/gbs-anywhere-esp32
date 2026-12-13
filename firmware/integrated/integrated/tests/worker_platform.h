@@ -5,6 +5,9 @@ typedef int nvs_handle_t;
 int64_t esp_timer_get_time(void);
 bool hub_command_idle_background_deferred(void);
 #ifdef HUB_MOSAICO
+#ifndef ESP_ERR_NOT_FINISHED
+#define ESP_ERR_NOT_FINISHED 0x10c
+#endif
 bool hub_wifi_station_has_ip(void);
 bool hub_wifi_modem_sleep(void);
 void hub_wifi_follow_standby(bool standby);

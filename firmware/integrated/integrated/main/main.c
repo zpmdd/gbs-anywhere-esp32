@@ -178,10 +178,101 @@ static esp_err_t read_coffee(gbs_coffee_t *coffee)
     return err;
 }
 
+#ifdef HUB_MOSAICO
+// Worker-owned display evidence. Only a just-finished, journaled cup can arm
+// the read. A restored receipt or an old successful measurement cannot arm it.
+static struct {
+    char grind[37], brew[37];
+    int64_t due_us, expires_us;
+    esp_err_t error;
+    unsigned elapsed_ms;
+    bool checking;
+    gbs_spacing_t spacing;
+} adjustment;
+
+static bool adjustment_current(void)
+{
+    return storage_ok && !have_job && !pending && last_job_uuid[0] &&
+        !strcmp(ledger.last_outcome, "success") && !last_receipt.canceled &&
+        last_receipt.transport == ESP_OK && last_receipt.http_status == 200 &&
+        !strcmp(last_receipt.status, "Ok") && !strcmp(last_job_uuid, last_receipt.grind_uuid) &&
+        last_receipt.brew_uuid[0];
+}
+
+static void adjustment_observe(void)
+{
+    if (!adjustment_current()) {
+        memset(&adjustment, 0, sizeof(adjustment));
+        return;
+    }
+    int64_t now = esp_timer_get_time();
+    if (strcmp(adjustment.grind, last_job_uuid) || strcmp(adjustment.brew, last_receipt.brew_uuid)) {
+        strcpy(adjustment.grind, last_job_uuid);
+        strcpy(adjustment.brew, last_receipt.brew_uuid);
+        adjustment.spacing = (gbs_spacing_t){0};
+        adjustment.error = ESP_OK;
+        adjustment.elapsed_ms = 0;
+        adjustment.due_us = now + 1200000;
+        adjustment.expires_us = now + 18000000;
+        adjustment.checking = true;
+    }
+    if (adjustment.checking && now >= adjustment.expires_us) {
+        adjustment.checking = false;
+        adjustment.error = ESP_ERR_TIMEOUT;
+    }
+}
+
+// Run after publishing success and after a subsequent healthy job-list poll.
+// Serialize with recipe probes, pairing and OTA. No delivery or journal writes.
+static void adjustment_tick(bool polled)
+{
+    if (!adjustment.checking || !polled || !adjustment_current() ||
+        !active || !atomic_load(&desired_active) || !grinder_health.ok ||
+        strcmp(grinder_health.operation, "brewJobs") || strcmp(api_status, "Ok") ||
+        grinder_health.last_ok_ms <= last_receipt.response_ms ||
+        esp_timer_get_time() < adjustment.due_us || esp_timer_get_time() >= adjustment.expires_us ||
+        hub_grinder_standby_active() || hub_command_idle_background_deferred() ||
+        !hub_grinder_begin_recipe_probe()) return;
+    gbs_adjustment_cup_t cup = {
+        .grind_uuid = adjustment.grind, .brew_uuid = adjustment.brew,
+        .duration_ms = last_receipt.duration_ms, .mass_mg = last_receipt.mass_mg
+    };
+    gbs_spacing_t spacing = {0};
+    int64_t start = esp_timer_get_time();
+    esp_err_t err = gbs_grinder_spacing(&cup, &spacing);
+    int64_t end = esp_timer_get_time();
+    hub_grinder_end_recipe_probe();
+    // NOT_FINISHED means the shared transport was busy before any request.
+    if (err == ESP_ERR_NOT_FINISHED) return;
+    adjustment.checking = false;
+    adjustment.elapsed_ms = (unsigned)((end - start) / 1000);
+    adjustment.error = end < adjustment.expires_us ? err : ESP_ERR_TIMEOUT;
+    if (adjustment.error == ESP_OK) adjustment.spacing = spacing;
+}
+
+static void adjustment_json(cJSON *parent)
+{
+    if (!adjustment_current() || strcmp(last_job_uuid, adjustment.grind) ||
+        strcmp(last_receipt.brew_uuid, adjustment.brew)) return;
+    cJSON *j = cJSON_AddObjectToObject(parent, "adjustment");
+    if (!j) return;
+    cJSON_AddStringToObject(j, "grind_uuid", adjustment.grind);
+    cJSON_AddStringToObject(j, "state", adjustment.checking ? "checking" :
+        adjustment.spacing.grind_um10 ? "confirmed" : "unknown");
+    cJSON_AddNumberToObject(j, "elapsed_ms", adjustment.elapsed_ms);
+    if (adjustment.error != ESP_OK) cJSON_AddStringToObject(j, "error", esp_err_to_name(adjustment.error));
+    if (adjustment.spacing.grind_um10) {
+        cJSON_AddNumberToObject(j, "grind_um10", adjustment.spacing.grind_um10);
+        cJSON_AddNumberToObject(j, "recipe_um10", adjustment.spacing.recipe_um10);
+    }
+}
+#endif
+
 static void add_display_state(cJSON *j)
 {
     add_feedback_receipt(j);
 #ifdef HUB_MOSAICO
+    adjustment_json(j);
     cJSON_AddBoolToObject(j, "follow_enabled", hub_grinder_follow_enabled());
     cJSON_AddBoolToObject(j, "grinder_standby", hub_grinder_standby_active());
     cJSON_AddNumberToObject(j, "standby_failures", hub_grinder_standby_failures());
@@ -740,10 +831,16 @@ static void worker(void *unused)
             prepare_answer(&empty, true); send_answer();
         }
         scheduled_coffee_tick(&next_cloud);
+#ifdef HUB_MOSAICO
+        adjustment_observe();
+#endif
         publish(!storage_ok ? "storage_error" : pairing_problem ? "pairing_required" :
                 pending ? "sending" : have_job ? "waiting_for_coffee" :
                 !grinder_health.ok ? "grinder_waiting" : !cloud_health.ok ? "cloud_waiting" : "ready");
         gbs_recipe_follow_tick(active && have_job && accepted && !pending && storage_ok && atomic_load(&desired_active));
+#ifdef HUB_MOSAICO
+        adjustment_tick(polled);
+#endif
         if (now >= next_status) {
             ESP_LOGI(TAG, "health active=%d grinder=%d cloud=%d internal=%u psram=%u stack=%u",
                      active, grinder_health.ok, cloud_health.ok, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),

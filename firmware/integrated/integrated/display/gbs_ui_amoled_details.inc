@@ -1,12 +1,13 @@
 /* Native 480 px information pages; data ownership and navigation remain shared. */
 enum { AD_OLD, AD_NEW, AD_STATE, AD_NOTICE, AD_TIMER_TITLE, AD_TIMER_VALUE, AD_HINT,
        AD_MASS, AD_SECONDS, AD_CLOUD, AD_RECEIPT, AD_TITLE, AD_READY,
-       AD_WIFI, AD_GRINDER, AD_CONNECTION_CLOUD, AD_SCALE, AD_COUNT };
+       AD_WIFI, AD_GRINDER, AD_CONNECTION_CLOUD, AD_SCALE, AD_OLD_TITLE, AD_COUNT };
 static struct {
     gbs_ui_page_t page;
     lv_obj_t *fields[AD_COUNT], *phase, *empty, *measurement, *unit[2], *edit;
     const lv_font_t *metric_font[2];
     int metric_x[2], metric_y[2];
+    bool spacing;
 } am_details;
 
 static lv_obj_t *am_detail_label(lv_obj_t *parent,unsigned id,int x,int y,int width,
@@ -78,7 +79,7 @@ static void am_detail_number(unsigned id,unsigned unit,double number,const char 
     lv_obj_set_x(am_details.unit[unit],am_details.metric_x[unit]+width+5);
     lv_obj_set_y(am_details.unit[unit],am_details.metric_y[unit]+font->line_height-font->base_line-
                  gbs_unit_24.line_height+gbs_unit_24.base_line);
-    if(isfinite(number)) refresh_hidden(am_details.unit[unit],false);
+    if(isfinite(number)&&!am_details.spacing) refresh_hidden(am_details.unit[unit],false);
     else refresh_hidden(am_details.unit[unit],true);
 }
 
@@ -104,7 +105,7 @@ static const char *am_detail_preparation(void)
 static void am_detail_link(void)
 {
     amoled_header("本杯联动");
-    label(lv_scr_act(),"机器上次目标",28,110,210,&gbs_font_18,MUTED);
+    am_detail_label(lv_scr_act(),AD_OLD_TITLE,28,110,210,&gbs_font_18,MUTED);
     am_detail_label(lv_scr_act(),AD_TITLE,272,110,180,&gbs_font_18,MUTED);
     am_detail_metric(lv_scr_act(),AD_OLD,0,NULL,"g",28,148,&gbs_number_52,TEXT);
     am_detail_metric(lv_scr_act(),AD_NEW,1,NULL,"g",272,148,&gbs_number_52,GOLD);
@@ -282,8 +283,23 @@ static void am_detail_link_refresh(void)
     bool recipe=ui.bridge.job&&ui.bridge.recipe_enabled&&stage==GBS_UI_WAIT;
     double old=(ui.bridge.job||manual)?ui.previous_weight:NAN;
     double target=manual?ui.requested:ui.bridge.job&&ui.bridge.recipe_grams>0?ui.bridge.recipe_grams:NAN;
-    am_detail_number(AD_OLD,0,old,"%.0f"); am_detail_number(AD_NEW,1,target,"%.0f");
-    am_detail_set(AD_TITLE,manual?"手动请求":"本杯配方");
+#ifdef HUB_MOSAICO
+    am_details.spacing = !manual && stage == GBS_UI_RECEIVED && spacing_confirmed();
+    const lv_font_t *headers = am_details.spacing ? &gbs_spacing_18 : &gbs_font_18;
+    refresh_font(am_details.fields[AD_OLD_TITLE],headers,0);
+    refresh_font(am_details.fields[AD_TITLE],headers,0);
+    if (am_details.spacing) {
+        am_detail_number(AD_OLD,0,ui.bridge.grind_um10/10.0,"%.1f");
+        am_detail_number(AD_NEW,1,ui.bridge.recipe_um10/10.0,"%.1f");
+        am_detail_set(AD_OLD_TITLE,"实磨间距 · µm");
+        am_detail_set(AD_TITLE,"配方间距 · µm");
+    } else
+#endif
+    {
+        am_detail_number(AD_OLD,0,old,"%.0f"); am_detail_number(AD_NEW,1,target,"%.0f");
+        am_detail_set(AD_OLD_TITLE,"机器上次目标");
+        am_detail_set(AD_TITLE,manual?"手动请求":"本杯配方");
+    }
     const char *state="就绪",*notice=am_detail_preparation();
     gbs_icon_t glyph=GBS_ICON_GRINDER; uint32_t color=GREEN;
     if(stage==GBS_UI_WAIT) { state="等结果";notice="等待本杯 Cloud 测量结果";glyph=GBS_ICON_CLOCK;color=GOLD; }
@@ -312,6 +328,12 @@ static void am_detail_link_refresh(void)
         notice=ui.control==GBS_UI_CONTROL_CONFIRMED?"设定已完成，本次自动跟随已取消":"本次自动跟随已取消，请核对克重";
         if(!ui.bridge.job) notice=ui.control==GBS_UI_CONTROL_CONFIRMED?"设定已完成":"请核对克重";
     }
+#ifdef HUB_MOSAICO
+    char spacing[48];
+    bool receipt = stage == GBS_UI_RECEIVED && !manual;
+    if (receipt) notice = spacing_caption(spacing, sizeof(spacing));
+    refresh_font(am_details.fields[AD_NOTICE],receipt?&gbs_spacing_18:&gbs_font_19,0);
+#endif
     am_detail_set(AD_STATE,state);am_detail_color(AD_STATE,color);am_detail_set(AD_NOTICE,notice);
     icon_source(am_details.phase,glyph,36);
     refresh_color(am_details.phase,LV_STYLE_IMG_RECOLOR,lv_color_hex(color),0);
@@ -347,6 +369,15 @@ static void am_detail_record_refresh(void)
     am_detail_number(AD_MASS,0,unconfirmed?ui.bridge.unconfirmed_grams:ui.bridge.result_grams,"%.1f");
     am_detail_number(AD_SECONDS,1,unconfirmed?ui.bridge.unconfirmed_seconds:ui.bridge.result_seconds,
                      received && ui.bridge.capped_feedback_seconds>0 ? "%.3f" : "%.1f");
+#ifdef HUB_MOSAICO
+    bool show_spacing = received && spacing_confirmed() && !(ui.bridge.capped_feedback_seconds>0);
+    refresh_font(am_details.fields[AD_TITLE],show_spacing?&gbs_spacing_18:&gbs_font_18,0);
+    if (show_spacing) {
+        char text[96];
+        snprintf(text,sizeof(text),"实磨 %.1f µm  →  配方 %.1f µm",ui.bridge.grind_um10/10.0,ui.bridge.recipe_um10/10.0);
+        am_detail_set(AD_TITLE,text);
+    } else
+#endif
     if(received && ui.bridge.capped_feedback_seconds>0) {
         char feedback[48];
         snprintf(feedback,sizeof(feedback),"回传磨豆机 %.3f s",ui.bridge.capped_feedback_seconds);

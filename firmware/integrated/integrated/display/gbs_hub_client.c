@@ -4,7 +4,8 @@
 #include "esp_heap_caps.h"
 #include "hub_touchscreen.h"
 #include "hub_config.h"
-#ifdef HUB_MOSAICO
+#include "hub_features.h"
+#ifdef HUB_TOUCHSCREEN
 #include "gbs_smart_steam.h"
 #endif
 #include "esp_log.h"
@@ -231,7 +232,7 @@ static void task(void *unused)
 #ifdef HUB_AMOLED_216
         save_scale_battery_when_idle();
 #endif
-#ifdef HUB_MOSAICO
+#ifdef HUB_TOUCHSCREEN
         xSemaphoreTake(hub.mutex,portMAX_DELAY);
         machine=hub.machine;
         bool control_busy=hub.busy;
@@ -243,6 +244,7 @@ static void task(void *unused)
 }
 bool gbs_hub_request_scale_refresh(void)
 {
+    if (!hub_features_scale_enabled()) return false;
     if(!hub.task||xSemaphoreTake(hub.mutex,pdMS_TO_TICKS(10))!=pdTRUE) return false;
     int64_t current=now(NULL);
     bool allowed=!hub.busy&&!hub.scale_refresh_queued&&current>=hub.scale_refresh_after;
@@ -317,7 +319,12 @@ bool gbs_hub_read(gbs_ui_machine_t *machine,uint32_t *request_id,gbs_ui_control_
         machine->stale=true; machine->writable=0;
     }
     if(gbs_ui_scale_is_stale(machine,now(NULL))) machine->scale_stale=true;
-#ifdef HUB_MOSAICO
+    machine->scale_disabled=!hub_features_scale_enabled();
+    if(machine->scale_disabled) {
+        machine->writable &= ~((1u<<GBS_ACTION_WEIGHT)|(1u<<GBS_ACTION_DOSE1)|(1u<<GBS_ACTION_DOSE2)|(1u<<GBS_ACTION_BBW_MODE));
+        machine->scale_connected_known=false; machine->scale_battery_known=false; machine->scale_battery_last_known=false;
+    }
+#ifdef HUB_TOUCHSCREEN
     machine->smart_steam_available=true;
     machine->smart_steam=gbs_smart_steam_status();
 #endif
@@ -327,7 +334,7 @@ bool gbs_hub_running(void) { return hub.task != NULL; }
 esp_err_t gbs_hub_start(const char *machine_serial)
 {
     (void)machine_serial;
-#ifdef HUB_MOSAICO
+#ifdef HUB_TOUCHSCREEN
     esp_err_t steam_error=gbs_smart_steam_init();
     if(steam_error!=ESP_OK) ESP_LOGW(TAG,"Smart steam unavailable: %s",esp_err_to_name(steam_error));
 #endif

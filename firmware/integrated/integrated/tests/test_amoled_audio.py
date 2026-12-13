@@ -88,6 +88,7 @@ static void i2s_channel_disable(void *p) { assert(p==audio_tx && channel_enabled
 static void i2s_del_channel(void *p) { assert(!channel_enabled && !codec && !codec_data); release(p); }
 static void gpio_set_level(int pin,int value) { assert(pin==46 && value==0); }
 static int gpio_get_level(int pin) { assert(pin==11); return 1; }
+static bool gbs_board_amoled216_touch_active(void) { return gpio_get_level(11)==0; }
 static int command(uint8_t reg,uint8_t value) { assert(reg==0x36); (void)value; return ESP_OK; }
 static void xSemaphoreTake(int mutex,int timeout) { assert(mutex==sensor_mutex && timeout==portMAX_DELAY); }
 static void xSemaphoreGive(int mutex) { assert(mutex==sensor_mutex); }

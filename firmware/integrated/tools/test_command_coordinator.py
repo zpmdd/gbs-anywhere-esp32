@@ -158,6 +158,7 @@ static int timing_begins, timing_ends;
 static bool timing_active;
 static char timing_request_id[HUB_COMMAND_REQUEST_ID_CAPACITY];
 static unsigned recipe_cancels;
+bool hub_features_scale_enabled(void) { return true; }
 static bool recipe_permitted = true, observed_permission, observed_online_required;
 bool gbs_recipe_follow_generation_can_write(uint32_t generation) { return generation == 7 && recipe_permitted; }
 void gbs_recipe_follow_cancel(void) { ++recipe_cancels; recipe_permitted = false; }
@@ -1413,7 +1414,7 @@ def main() -> None:
             "-Wextra",
             "-Werror",
             "-DHUB_GRINDER=1",
-            "-DHUB_MOSAICO=1",
+            "-DHUB_MOSAICO=1", "-DHUB_TOUCHSCREEN=1",
             "-I", str(ROOT / "integrated/display"),
             "-I", str(ROOT / "integrated/main"),
             "-I",

@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #include "hub_ble.h"
 #include "hub_cloud.h"
+#include "hub_features.h"
 #ifdef HUB_AMOLED_216
 #include "esp_heap_caps.h"
 #include "hub_command_coordinator.h"
@@ -133,6 +134,7 @@ typedef struct {
 static void scale_battery_tick(scale_battery_reads_t *reads,
                                const hub_cloud_snapshot_status_t *status, bool cloud_due)
 {
+    if (!hub_features_scale_enabled()) return;
     hub_machine_selection_identity_t binding = {0};
     if (hub_config_get_machine_selection_identity(&binding) != ESP_OK) return;
     int64_t now = now_ms();

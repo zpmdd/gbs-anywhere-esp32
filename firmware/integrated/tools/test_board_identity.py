@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     source = '#include "hub_version.h"\n#include <stdio.h>\nint main(void) { puts(LAMABUDDY_DEVICE_MODEL); puts(LAMABUDDY_CHIP_NAME); puts(LAMABUDDY_MDNS_HOSTNAME); puts(LAMABUDDY_TRANSPORT_SOURCE); }\n'
     profiles = [
+        (['HUB_LCD4B', 'HUB_AMOLED_216', 'HUB_TOUCHSCREEN', 'HUB_GRINDER'],
+         ['lamabuddy-esp32s3-lcd4b', 'esp32s3', 'lamabuddy-lcd4b', 'esp32-s3']),
         (['HUB_MOSAICO', 'HUB_AMOLED_216', 'HUB_TOUCHSCREEN', 'HUB_GRINDER'],
          ['lamabuddy-esp32s31-mosaico', 'esp32s31', 'lamabuddy-mosaico', 'esp32-s31']),
         (['HUB_AMOLED_216', 'HUB_TOUCHSCREEN', 'HUB_GRINDER'],

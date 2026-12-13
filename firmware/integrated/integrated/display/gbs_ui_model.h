@@ -11,7 +11,7 @@ typedef struct {
     char flow_job_id[64], recipe_job_id[64];
     bool recipe_current;
     bool recipe_enabled;
-    bool recipe_log_valid, flow_result_valid;
+    bool recipe_log_valid, flow_result_valid, flow_time_only;
     int64_t observed_ms, job_deadline_ms, answer_deadline_ms, retry_at_ms;
     double target_grams, target_seconds, result_grams, result_seconds;
     double recipe_grams;
@@ -32,6 +32,7 @@ typedef struct {
     int64_t job_deadline_ms;
     gbs_ui_flow_node_t nodes[GBS_FLOW_COUNT];
     double recipe_grams, result_grams, result_seconds;
+    bool time_only;
 } gbs_ui_flow_t;
 
 // Retain only evidence belonging to this cup; a new identity clears the trail.
@@ -50,11 +51,10 @@ typedef enum { GBS_ACTION_WEIGHT, GBS_ACTION_COFFEE, GBS_ACTION_STEAM,
     GBS_ACTION_PREBREW_MODE, GBS_ACTION_PREBREW_ON, GBS_ACTION_PREBREW_OFF,
     GBS_ACTION_POWER, GBS_ACTION_STANDBY_ENABLED, GBS_ACTION_STANDBY_MINUTES,
     GBS_ACTION_STANDBY_MODE, GBS_ACTION_ROTATION_AUTO, GBS_ACTION_SOUND, GBS_ACTION_WEIGHT_PRESET,
-    GBS_ACTION_SMART_STEAM, GBS_ACTION_GRINDER_FOLLOW, GBS_ACTION_COUNT } gbs_ui_action_t;
+    GBS_ACTION_SMART_STEAM, GBS_ACTION_SETUP, GBS_ACTION_GRINDER_FOLLOW, GBS_ACTION_COUNT } gbs_ui_action_t;
 #define GBS_UI_MACHINE_ACTIONS (((1u << GBS_ACTION_COUNT) - 1) & \
     ~((1u << GBS_ACTION_MODE) | (1u << GBS_ACTION_BRIGHTNESS) | (1u << GBS_ACTION_DIM) | \
-      (1u << GBS_ACTION_ROTATION_AUTO) | (1u << GBS_ACTION_SOUND) | (1u << GBS_ACTION_WEIGHT_PRESET) | \
-      (1u << GBS_ACTION_SMART_STEAM) | (1u << GBS_ACTION_GRINDER_FOLLOW)))
+      (1u << GBS_ACTION_ROTATION_AUTO) | (1u << GBS_ACTION_SOUND) | (1u << GBS_ACTION_WEIGHT_PRESET) | (1u << GBS_ACTION_SMART_STEAM) | (1u << GBS_ACTION_SETUP) | (1u << GBS_ACTION_GRINDER_FOLLOW)))
 #define GBS_UI_VALUE_UNKNOWN 255u
 #define GBS_UI_CONTROL_WAIT_MS 30000
 #define GBS_UI_MACHINE_FRESH_MS 15000
@@ -83,6 +83,7 @@ typedef struct {
     bool available, stale, steam_enabled, steam_enabled_known;
     bool standby_enabled, standby_enabled_known;
     gbs_ui_ble_t ble;
+    bool scale_disabled;
     bool smart_steam_available;
     gbs_steam_status_t smart_steam;
     // Cloud scale observations are independent of the display's local battery.

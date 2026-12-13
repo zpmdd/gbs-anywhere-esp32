@@ -22,6 +22,7 @@
 #include "hub_ble.h"
 #include "hub_cloud.h"
 #include "hub_config.h"
+#include "hub_features.h"
 #include "hub_state_keeper.h"
 #include "hub_statistics_cache.h"
 #include "hub_version.h"
@@ -798,6 +799,7 @@ const char *hub_state_capabilities_json(void)
     const char *high_risk_status = ble_first_status;
     const char *cloud_control_transport = cloud_controls_available ? "cloud" : "none";
     const char *cloud_control_available = cloud_controls_available ? "true" : "false";
+    const char *bbw_control_available = cloud_controls_available && hub_features_scale_enabled() ? "true" : "false";
     const char *cloud_control_latency = cloud_controls_available ? "cloud-network" : "unavailable";
     const char *cloud_control_status = cloud_controls_available ? "cloud-primary-validated" : "unavailable";
     const char *ble_read_status = ble_reads_available ? "ble-read-cache-or-validation-present" : "ble-read-unavailable";
@@ -868,19 +870,19 @@ const char *hub_state_capabilities_json(void)
         cloud_read_latency,
         cloud_read_status,
         cloud_control_transport,
-        cloud_control_available,
+        bbw_control_available,
         cloud_control_latency,
         cloud_control_status,
         cloud_control_transport,
-        cloud_control_available,
+        bbw_control_available,
         cloud_control_latency,
         cloud_control_status,
         cloud_control_transport,
-        cloud_control_available,
+        bbw_control_available,
         cloud_control_latency,
         cloud_control_status,
         cloud_control_transport,
-        cloud_control_available,
+        bbw_control_available,
         cloud_control_latency,
         cloud_control_status,
         ble_first_transport,

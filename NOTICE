@@ -25,6 +25,9 @@ and firmware/integrated/UPSTREAM.md for the source boundaries and sync policy.
 Upstream protocol compatibility was reviewed through
 ebaac65901fee0570ac26f9fda202c61f74ba055; see docs/UPSTREAM.md for port decisions.
 ESP-IDF and its bundled libraries retain their respective licenses.
+LCD 4B display initialization and pin definitions are adapted from Waveshare's
+ESP32-S3-Touch-LCD-4B BSP 2.0.0 (Apache-2.0). See docs/LCD4B.md and
+firmware/integrated/integrated/display/LICENSE-Waveshare.
 The ESP32-S31 profile uses the ESP-Mosaico BSP and USB HS console from
 esp-mosaico-bsp and esp-mosaico-claw. These managed components retain their
 upstream licenses; pinned source revisions are listed in docs/MOSAICO.md.

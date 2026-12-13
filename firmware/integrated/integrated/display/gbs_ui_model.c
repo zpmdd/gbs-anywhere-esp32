@@ -102,7 +102,9 @@ bool gbs_ui_parse_bridge(const char *json, gbs_ui_bridge_t *out)
     next.latest_grams = number(j, "latest_grams"); next.latest_seconds = number(j, "latest_seconds");
     next.unconfirmed_grams = number(j, "unconfirmed_grams"); next.unconfirmed_seconds = number(j, "unconfirmed_seconds");
     next.flow_result_grams=number(j,"flow_result_grams"); next.flow_result_seconds=number(j,"flow_result_seconds");
-    next.flow_result_valid=flag(j,"flow_result_valid")&&next.flow_result_grams>0&&next.flow_result_grams<=5000&&
+    const cJSON *weight_source=cJSON_GetObjectItemCaseSensitive(j,"flow_weight_source");
+    next.flow_time_only=cJSON_IsString(weight_source)&&!strcmp(weight_source->valuestring,"recipe_target");
+    next.flow_result_valid=flag(j,"flow_result_valid")&&(next.flow_time_only||(next.flow_result_grams>0&&next.flow_result_grams<=5000))&&
         next.flow_result_seconds>0&&next.flow_result_seconds<=UINT32_MAX/1000.0;
     double protocol_seconds = number(j, "flow_protocol_seconds");
     if (next.flow_result_valid && protocol_seconds > 0 && protocol_seconds < next.flow_result_seconds)
@@ -158,11 +160,12 @@ void gbs_ui_flow_update(gbs_ui_flow_t *flow,const gbs_ui_bridge_t *s)
         }
     }
     bool result=(!s->job||(s->pending&&!s->canceling))&&s->flow_result_valid&&s->flow_job_id[0]&&!strcmp(s->flow_job_id,id)&&
-        isfinite(s->flow_result_grams)&&s->flow_result_grams>0&&s->flow_result_grams<=5000&&
+        (s->flow_time_only||(isfinite(s->flow_result_grams)&&s->flow_result_grams>0&&s->flow_result_grams<=5000))&&
         isfinite(s->flow_result_seconds)&&s->flow_result_seconds>0&&s->flow_result_seconds<=UINT32_MAX/1000.0;
     if(result) {
         flow->nodes[GBS_FLOW_RESULT]=GBS_FLOW_DONE;
         flow->result_grams=s->flow_result_grams; flow->result_seconds=s->flow_result_seconds;
+        flow->time_only=s->flow_time_only;
     }
     // Lock the first cancellation observation; later snapshots keep advancing uptime.
     if(flow->nodes[GBS_FLOW_RESULT]==GBS_FLOW_DONE) flow->result_timed_out=false;
@@ -200,6 +203,7 @@ gbs_ui_stage_t gbs_ui_stage(const gbs_ui_bridge_t *s)
 {
     if (!s->valid) return GBS_UI_BOOT;
     if (!s->storage) return GBS_UI_STORAGE;
+    if (!strcmp(s->phase,"disabled")) return GBS_UI_MONITOR;
     if (s->pairing) return GBS_UI_PAIRING;
     if (!strcmp(s->phase, "clock_waiting")) return GBS_UI_CLOCK;
     if (s->job) return s->pending ? (s->canceling ? GBS_UI_CANCELING : GBS_UI_SENDING) : s->invalid_coffee ? GBS_UI_INVALID : GBS_UI_WAIT;

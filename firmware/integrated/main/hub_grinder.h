@@ -10,6 +10,8 @@ bool hub_grinder_set_active(bool enabled);
 bool hub_grinder_busy(void);
 
 bool hub_grinder_begin_maintenance(void);
+// Pairing configuration checks its own phase after reserving the idle worker.
+bool hub_grinder_begin_pairing_configuration(void);
 void hub_grinder_end_maintenance(void);
 bool hub_grinder_configure_recipe(bool enabled, const char *owner_password);
 bool hub_grinder_probe_recipe(const char *uuid);

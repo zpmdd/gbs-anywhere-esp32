@@ -19,7 +19,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "hub_cloud.h"
-#ifdef HUB_MOSAICO
+#include "hub_features.h"
+#ifdef HUB_TOUCHSCREEN
 #include "gbs_smart_steam.h"
 #endif
 #ifdef HUB_GRINDER
@@ -416,7 +417,7 @@ bool hub_command_side_effect_allowed(void)
 #else
     if (automatic) return false;
 #endif
-#ifdef HUB_MOSAICO
+#ifdef HUB_TOUCHSCREEN
     if (steam && !gbs_smart_steam_write_allowed()) return false;
 #else
     if (steam) return false;
@@ -850,6 +851,12 @@ hub_command_submit_status_t hub_command_submit(
         item.client_request_id = true;
     }
 
+    if (!hub_features_scale_enabled() && (request->kind == HUB_COMMAND_QUICK_WEIGHT ||
+        request->kind == HUB_COMMAND_BBW_DOSE || request->kind == HUB_COMMAND_BBW_MODE)) {
+        populate_rejection_result(submission, HUB_COMMAND_INVALID, ESP_ERR_INVALID_STATE, &item.request,
+            item.client_request_id, 409, "scaleFeatureDisabled", "Enable the scale feature before setting Brew-by-Weight.");
+        return HUB_COMMAND_INVALID;
+    }
     esp_err_t identity_error = hub_config_get_machine_selection_identity(&item.request.target);
     if (identity_error != ESP_OK) {
         populate_rejection_result(
@@ -1109,7 +1116,7 @@ hub_command_submit_status_t hub_command_submit(
         );
         return HUB_COMMAND_QUEUE_FULL;
     }
-#ifdef HUB_MOSAICO
+#ifdef HUB_TOUCHSCREEN
     if (!item.request.automatic_steam && (item.request.kind == HUB_COMMAND_STEAM_ENABLED
         || item.request.kind == HUB_COMMAND_STEAM_LEVEL || item.request.kind == HUB_COMMAND_STEAM_TEMPERATURE))
         gbs_smart_steam_manual_override();

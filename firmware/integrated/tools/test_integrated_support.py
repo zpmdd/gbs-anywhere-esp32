@@ -314,6 +314,7 @@ int main(void) {
 '''
 
 GRINDER_IO = r'''
+_Bool gbs_pair_client_ready(void) { return 1; }
 #include "hub_cloud.h"
 #include <assert.h>
 #include <stdio.h>

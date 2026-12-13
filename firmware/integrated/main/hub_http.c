@@ -40,12 +40,11 @@
 #include "hub_ota.h"
 #ifdef HUB_GRINDER
 #include "hub_grinder.h"
+#include "hub_onboarding.h"
 #endif
 #ifdef HUB_TOUCHSCREEN
 #include "gbs_display.h"
-#ifdef HUB_MOSAICO
 #include "gbs_smart_steam.h"
-#endif
 #endif
 #include "hub_security.h"
 #include "hub_state.h"
@@ -2605,22 +2604,20 @@ static esp_err_t display_frame_handler(httpd_req_t *req)
 }
 #endif
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_TOUCHSCREEN
 static esp_err_t smart_steam_handler(httpd_req_t *req)
 {
     if(require_authorized(req)!=ESP_OK) return ESP_OK;
     if(req->method==HTTP_POST) {
-        char body[64];
+        char body[768];
         if(read_json_body(req,body,sizeof(body))!=ESP_OK) return hub_routes_send_bad_request(req,"enabled required");
         cJSON *json=cJSON_ParseWithOpts(body,NULL,true);
-        const cJSON *value=cJSON_GetObjectItemCaseSensitive(json,"enabled");
-        bool valid=cJSON_IsObject(json)&&cJSON_GetArraySize(json)==1&&cJSON_IsBool(value);
-        bool enabled=cJSON_IsTrue(value);
+        esp_err_t err=hub_onboarding_steam_apply(json);
         cJSON_Delete(json);
-        if(!valid) return hub_routes_send_bad_request(req,"enabled must be a boolean");
-        if(gbs_smart_steam_enable(enabled)!=ESP_OK) return hub_routes_send_service_unavailable(req,"setting not saved");
+        if(err==ESP_ERR_INVALID_ARG) return hub_routes_send_bad_request(req,"use two non-overlapping same-day windows and a valid UTC offset");
+        if(err!=ESP_OK) return hub_routes_send_service_unavailable(req,"setting not saved or steam command in progress");
     }
-    char body[320];
+    char body[640];
     httpd_resp_set_hdr(req,"Cache-Control","no-store");
     return gbs_smart_steam_json(body,sizeof(body))?hub_routes_send_json(req,body):
         hub_routes_send_service_unavailable(req,"smart steam unavailable");
@@ -2628,7 +2625,7 @@ static esp_err_t smart_steam_handler(httpd_req_t *req)
 #endif
 
 static const hub_http_route_t HUB_HTTP_ROUTES[] = {
-#ifdef HUB_MOSAICO
+#ifdef HUB_TOUCHSCREEN
     {"/controls/steam-policy", HTTP_GET, smart_steam_handler, false},
     {"/controls/steam-policy", HTTP_POST, smart_steam_handler, false},
 #endif

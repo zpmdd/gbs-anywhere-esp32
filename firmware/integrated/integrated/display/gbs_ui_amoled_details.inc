@@ -288,7 +288,7 @@ static void am_detail_link_refresh(void)
     gbs_icon_t glyph=GBS_ICON_GRINDER; uint32_t color=GREEN;
     if(stage==GBS_UI_WAIT) { state="等结果";notice="等待本杯 Cloud 测量结果";glyph=GBS_ICON_CLOCK;color=GOLD; }
     else if(stage==GBS_UI_SENDING) { state="回传中";notice="等待磨豆机明确接收";glyph=GBS_ICON_ARROW_RIGHT;color=GOLD; }
-    else if(stage==GBS_UI_RECEIVED) { state="已接收";notice="磨豆机已接收；是否调整由它决定";glyph=GBS_ICON_CHECK; }
+    else if(stage==GBS_UI_RECEIVED) { state="已回传";notice="已收到磨豆机回执，调磨状态未确认";glyph=GBS_ICON_CHECK; }
     else if(stage==GBS_UI_UNKNOWN) { state="未知";notice="可能已送达，不自动重发";glyph=GBS_ICON_HELP_CIRCLE;color=RED; }
     else if(stage==GBS_UI_INTERRUPTED) { state="已中断";notice="不会重放重启前的杯";glyph=GBS_ICON_ALERT_TRIANGLE;color=GOLD; }
     else if(stage==GBS_UI_CANCELING||stage==GBS_UI_EXPIRED||stage==GBS_UI_REFUSED) { state=ui.bridge.job?"收尾中":"已结束";notice="取消与交付结果请分别核对";glyph=GBS_ICON_CLOCK;color=GOLD; }
@@ -353,7 +353,7 @@ static void am_detail_record_refresh(void)
         am_detail_set(AD_TITLE,feedback);
     } else am_detail_set(AD_TITLE,history?"最近成功记录 · 非当前杯":"是否调整由磨豆机决定");
     am_detail_set(AD_CLOUD,"已收到");
-    am_detail_set(AD_RECEIPT,stage==GBS_UI_UNKNOWN?"未知":unconfirmed?"等待中":"已接收");
+    am_detail_set(AD_RECEIPT,stage==GBS_UI_UNKNOWN?"未知":unconfirmed?"等待中":"收到回执");
     am_detail_color(AD_RECEIPT,stage==GBS_UI_UNKNOWN?RED:unconfirmed?GOLD:GREEN);
 }
 

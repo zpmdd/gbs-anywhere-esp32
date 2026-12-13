@@ -280,7 +280,29 @@ esp_err_t hub_config_init(void)
      * implicit factory reset during boot. Recovery must be an explicit,
      * authenticated factory-reset/provisioning action.
      */
-    return nvs_flash_init();
+    esp_err_t err = nvs_flash_init();
+    if (err != ESP_OK) return err;
+    nvs_handle_t marker;
+    err = nvs_open("gbs_reset", NVS_READONLY, &marker);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    uint8_t pending = 0;
+    err = nvs_get_u8(marker, "pending", &pending);
+    nvs_close(marker);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK || !pending) return err;
+    // Erase application state before workers start; a power cut leaves the marker for retry.
+    const char *names[] = {"gbs_cfg", "gbs_run", "gbs_display", "gbs_steam", "lamabuddy", "gbs_reset"};
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        nvs_handle_t nvs;
+        err = nvs_open(names[i], NVS_READWRITE, &nvs);
+        if (err != ESP_OK) return err;
+        err = nvs_erase_all(nvs);
+        if (err == ESP_OK) err = nvs_commit(nvs);
+        nvs_close(nvs);
+        if (err != ESP_OK) return err;
+    }
+    return ESP_OK;
 }
 
 bool hub_config_has_wifi_credentials(void)
@@ -814,6 +836,13 @@ esp_err_t hub_config_factory_reset(void)
     if (hub_command_target_guard_get(&command_target)) {
         return ESP_ERR_INVALID_STATE;
     }
+    nvs_handle_t marker;
+    esp_err_t pending_err = nvs_open("gbs_reset", NVS_READWRITE, &marker);
+    if (pending_err != ESP_OK) return pending_err;
+    pending_err = nvs_set_u8(marker, "pending", 1);
+    if (pending_err == ESP_OK) pending_err = nvs_commit(marker);
+    nvs_close(marker);
+    if (pending_err != ESP_OK) return pending_err;
     ESP_RETURN_ON_ERROR(ensure_machine_selection_mutex(), "hub_config", "machine selection mutex unavailable");
     if (xSemaphoreTake(machine_selection_mutex, portMAX_DELAY) != pdTRUE) {
         return ESP_ERR_TIMEOUT;

@@ -155,6 +155,7 @@ int main(void)
 '''
 
 SCALE_REQUEST = r'''
+_Bool hub_features_scale_enabled(void) { return 1; }
 #include "gbs_ui_model.h"
 #include <assert.h>
 #include <math.h>

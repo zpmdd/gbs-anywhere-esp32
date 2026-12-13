@@ -27,7 +27,9 @@ typedef int esp_err_t;
 typedef int nvs_handle_t;
 typedef int gbs_ui_machine_t;
 typedef enum { GBS_ACTION_MODE, GBS_ACTION_BRIGHTNESS, GBS_ACTION_DIM,
-    GBS_ACTION_ROTATION_AUTO, GBS_ACTION_SOUND, GBS_ACTION_WEIGHT_PRESET } gbs_ui_action_t;
+    GBS_ACTION_ROTATION_AUTO, GBS_ACTION_SOUND, GBS_ACTION_WEIGHT_PRESET, GBS_ACTION_SMART_STEAM, GBS_ACTION_SETUP } gbs_ui_action_t;
+static void hub_onboarding_open(void) {}
+static int gbs_smart_steam_enable(bool value) { (void)value; return ESP_OK; }
 static int old_sound=-1, saved_volume=-1, staged=-1;
 static int saved_weight=-1;
 static bool staging_weight;

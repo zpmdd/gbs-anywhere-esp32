@@ -56,6 +56,7 @@ esp_err_t hub_config_get_machine_selection_identity(hub_machine_selection_identi
 bool hub_config_machine_selection_matches(const hub_machine_selection_identity_t *target)
 { return target->generation==binding.generation&&!strcmp(target->serial_number,binding.serial_number); }
 bool hub_command_idle_background_deferred(void) { return interactive_deferred||clock_ms<defer_until_ms; }
+bool hub_features_scale_enabled(void) { return true; }
 bool hub_grinder_busy(void) { return grinder_busy; }
 bool hub_cloud_has_fresh_scale_battery(void)
 { return cloud_online&&observed_ms>0&&clock_ms>=observed_ms&&clock_ms-observed_ms<60000; }

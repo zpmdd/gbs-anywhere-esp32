@@ -6,9 +6,10 @@ json_dir=$(python "$root/tools/host_cjson.py")
 mkdir -p "$root/build-integrated-host"
 cd "$root"
 cc -std=c11 -Wno-deprecated-declarations -fsanitize=address,undefined -g -I "$json_dir" -c "$json_dir/cJSON.c" -o build-integrated-host/cJSON.o
-for name in logic worker display_model device_policy mosaico_battery scale_battery_cache steam_policy hub hub_data; do
+for name in logic worker pairing display_model device_policy mosaico_battery scale_battery_cache steam_policy hub hub_data; do
  case "$name" in
  logic|worker) sources="integrated/main/logic.c" ;;
+ pairing) sources="integrated/main/pairing.c" ;;
  display_model) sources="integrated/display/gbs_ui_model.c" ;;
  device_policy) sources="integrated/display/gbs_device_policy.c" ;;
  mosaico_battery) sources="" ;;
@@ -17,7 +18,7 @@ for name in logic worker display_model device_policy mosaico_battery scale_batte
  *) sources="integrated/display/gbs_hub.c integrated/display/gbs_ui_model.c" ;;
  esac
  cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g \
-   -I integrated/tests/stubs -I integrated/main -I integrated/display -I "$json_dir" \
+   -I integrated/tests/stubs -I main -I integrated/main -I integrated/display -I "$json_dir" \
    $sources "integrated/tests/test_$name.c" build-integrated-host/cJSON.o -lm -o "build-integrated-host/test_$name"
  "build-integrated-host/test_$name" integrated/tests/fixtures
 done
@@ -50,6 +51,8 @@ python tools/test_scale_state.py
 python tools/test_display_preview.py
 python tools/test_recipe_log.py
 python tools/test_recipe_follow.py
+python tools/test_pairing_client.py
+python tools/test_onboarding.py
 python tools/test_record_grinder_recipe.py
 python tools/test_brew_timer_state_machine.py
 python tools/test_command_deadline.py

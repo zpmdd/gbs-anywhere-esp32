@@ -45,6 +45,9 @@ static atomic_uint audio_volume_percent;
 static atomic_uint audio_played[4], audio_errors;
 static bool add_sensor(unsigned address, i2c_master_dev_handle_t *device);
 
+#ifdef HUB_LCD4B
+#include "gbs_board_lcd4b.inc"
+#else
 /* Panel sequence and pins follow the Waveshare BSP 2.0.1 (Apache-2.0).
  * https://github.com/waveshareteam/Waveshare-ESP32-components/tree/bfeb6e6d5737178cdde78b630c8118074da0a657/bsp/esp32_s3_touch_amoled_2_16
  * Keep the board's initialization sequence; use only its panel/touch drivers,
@@ -66,15 +69,27 @@ static esp_err_t command(uint8_t reg, uint8_t value)
     /* tx_param drains queued pixel transfers before changing panel registers. */
     return esp_lcd_panel_io_tx_param(lcd_io, (0x02u<<24)|((uint32_t)reg<<8), &value, 1);
 }
+#endif
 
 esp_err_t gbs_board_amoled216_brightness(unsigned percent)
 {
     if (percent>100) return ESP_ERR_INVALID_ARG;
+#ifdef HUB_LCD4B
+    return lcd4b_brightness(percent);
+#else
     return command(0x51,(uint8_t)(percent*255/100));
+#endif
 }
 
 gbs_orientation_t gbs_board_amoled216_orientation(void) { return rotation.current; }
-bool gbs_board_amoled216_touch_active(void) { return gpio_get_level(11)==0; }
+bool gbs_board_amoled216_touch_active(void) {
+#ifdef HUB_LCD4B
+    // GT911 is polled; its interrupt is on the expander, never GPIO11 (RGB data).
+    return false;
+#else
+    return gpio_get_level(11)==0;
+#endif
+}
 
 bool gbs_board_amoled216_acceleration(float xyz[3])
 {
@@ -108,7 +123,11 @@ bool gbs_board_amoled216_buttons(int64_t now, bool blank,
     gbs_button_event_t *user_key, gbs_button_event_t *boot_key)
 {
     static gbs_button_policy_t user_policy,boot_policy;
+#ifdef HUB_LCD4B
+    *user_key=GBS_BUTTON_NONE;
+#else
     *user_key=gbs_device_button_update(&user_policy,gpio_get_level(18)==0,blank,now);
+#endif
     *boot_key=gbs_device_button_update(&boot_policy,gpio_get_level(0)==0,blank,now);
     return user_policy.raw_down || user_policy.down || boot_policy.raw_down || boot_policy.down;
 }
@@ -121,6 +140,9 @@ void gbs_board_amoled216_deinit(void)
     if (panel) { esp_lcd_panel_del(panel); panel=NULL; }
     if (lcd_io) { esp_lcd_panel_io_del(lcd_io); lcd_io=NULL; }
     if (spi_ready) { spi_bus_free(SPI2_HOST); spi_ready=false; }
+#ifdef HUB_LCD4B
+    if (expander) { esp_io_expander_del(expander); expander=NULL; }
+#endif
     if (pmu) { i2c_master_bus_rm_device(pmu); pmu=NULL; }
     if (bus) { i2c_del_master_bus(bus); bus=NULL; }
 }
@@ -129,8 +151,12 @@ esp_err_t gbs_board_amoled216_init(size_t transfer_bytes,
     esp_lcd_panel_io_color_trans_done_cb_t done,
     esp_lcd_panel_handle_t *out_panel, esp_lcd_touch_handle_t *out_touch)
 {
-    esp_err_t ret;
     gbs_rotation_policy_init(&rotation);
+#ifdef HUB_LCD4B
+    (void)transfer_bytes; (void)done;
+    return lcd4b_init(out_panel,out_touch);
+#else
+    esp_err_t ret;
     const gpio_config_t amp={.pin_bit_mask=1ULL<<46,.mode=GPIO_MODE_OUTPUT};
     ESP_RETURN_ON_ERROR(gpio_config(&amp),TAG,"amplifier GPIO");
     gpio_set_level(46,0);
@@ -170,6 +196,7 @@ esp_err_t gbs_board_amoled216_init(size_t transfer_bytes,
 failed:
     gbs_board_amoled216_deinit();
     return ret;
+#endif
 }
 
 static bool read_register(i2c_master_dev_handle_t device, uint8_t reg, uint8_t *data, size_t size)
@@ -274,24 +301,34 @@ static void audio_cleanup(void)
     if (codec_gpio) { audio_codec_delete_gpio_if(codec_gpio); codec_gpio=NULL; }
     if (codec_data) { audio_codec_delete_data_if(codec_data); codec_data=NULL; }
     if (audio_tx) { i2s_del_channel(audio_tx); audio_tx=NULL; }
+#ifdef HUB_LCD4B
+    (void)lcd4b_amplifier(false);
+#else
     gpio_set_level(46,0);
+#endif
 }
 
 static bool audio_init(void)
 {
+#ifndef HUB_LCD4B
     /* Schematic: ALDO1 supplies ES8311 AVDD/A3V3. Configure it explicitly
      * before playback instead of relying on previous factory firmware.
      * REG92: (3300-500)/100=28; REG90 bit0 enables ALDO1. */
     if (!pmu_identified() || !update_register(pmu,0x92,0x1F,28) ||
         !update_register(pmu,0x90,0x01,0x01)) return false;
     vTaskDelay(pdMS_TO_TICKS(10));
+#endif
     i2s_chan_config_t channel=I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0,I2S_ROLE_MASTER);
     channel.dma_desc_num=4; channel.dma_frame_num=160;
     channel.auto_clear_after_cb=true;
     if (i2s_new_channel(&channel,&audio_tx,NULL)!=ESP_OK) goto failed;
     const i2s_std_config_t i2s={.clk_cfg=I2S_STD_CLK_DEFAULT_CONFIG(16000),
         .slot_cfg=I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT,I2S_SLOT_MODE_STEREO),
+#ifdef HUB_LCD4B
+        .gpio_cfg={.mclk=5,.bclk=16,.ws=7,.dout=6,.din=I2S_GPIO_UNUSED}};
+#else
         .gpio_cfg={.mclk=42,.bclk=9,.ws=45,.dout=8,.din=I2S_GPIO_UNUSED}};
+#endif
     if (i2s_channel_init_std_mode(audio_tx,&i2s)!=ESP_OK) goto failed;
     /* Supply MCLK before codec initialization, as in the Waveshare BSP. */
     if (i2s_channel_enable(audio_tx)!=ESP_OK) goto failed;
@@ -301,13 +338,22 @@ static bool audio_init(void)
     codec_data=audio_codec_new_i2s_data(&data);
     if (!codec_ctrl || !codec_gpio || !codec_data) goto failed;
     es8311_codec_cfg_t output={.ctrl_if=codec_ctrl,.gpio_if=codec_gpio,
-        .codec_mode=ESP_CODEC_DEV_WORK_MODE_DAC,.pa_pin=46,.use_mclk=true,
+        .codec_mode=ESP_CODEC_DEV_WORK_MODE_DAC,
+#ifdef HUB_LCD4B
+        .pa_pin=GPIO_NUM_NC,
+#else
+        .pa_pin=46,
+#endif
+        .use_mclk=true,
         .hw_gain={.pa_voltage=3.3f,.codec_dac_voltage=3.3f}};
     codec_if=es8311_codec_new(&output);
     if (!codec_if) goto failed;
     esp_codec_dev_cfg_t device={.dev_type=ESP_CODEC_DEV_TYPE_OUT,.codec_if=codec_if,.data_if=codec_data};
     codec=esp_codec_dev_new(&device);
     if (!codec) goto failed;
+#ifdef HUB_LCD4B
+    if(lcd4b_amplifier(true)!=ESP_OK) goto failed;
+#endif
     return true;
 failed:
     audio_cleanup(); return false;
@@ -431,7 +477,11 @@ bool gbs_board_amoled216_tick(int64_t now, bool touching, bool auto_rotate,
     unsigned volume_percent, gbs_tone_t tone, gbs_device_status_t *status)
 {
     /* The active-low touch IRQ also covers a press before LVGL's next poll. */
-    touching=touching || gpio_get_level(11)==0;
+    touching=touching || gbs_board_amoled216_touch_active();
+#ifdef HUB_LCD4B
+    // shortcut: fixed orientation until four-corner touch and IMU-axis calibration on a 4B.
+    auto_rotate=false;
+#endif
     if (volume_percent>100) volume_percent=100;
     atomic_store(&audio_volume_percent,volume_percent);
     if (!volume_percent) xQueueReset(tone_queue);
@@ -453,8 +503,12 @@ bool gbs_board_amoled216_tick(int64_t now, bool touching, bool auto_rotate,
             valid && sampled>0 && now>=sampled && now-sampled<=150,xyz[0],xyz[1],xyz[2],sampled);
         processed_sample=sampled;
         if (next!=before) {
+#ifndef HUB_LCD4B
             if (command(0x36,gbs_device_panel_madctl(next))==ESP_OK) changed=true;
             else { rotation.current=before; rotation.candidate_valid=false; }
+#else
+            rotation.current=before;
+#endif
         }
     }
     status->orientation=rotation.current;

@@ -130,7 +130,7 @@ dependencies:
     component_hash: 46b686fd0599aed21fee222c249744f05eed28d8e62446bcc83b6b50bcc390e0
     dependencies: []
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 1.1.0
   espressif/esp_codec_dev:
@@ -182,7 +182,7 @@ dependencies:
       type: service
     version: 1.0.3
   espressif/esp_lcd_touch_cst9220:
-    component_hash: 519c0aed2d41307a9110f034b1eff8fa9a0e47621b1e1cd1b1a5e76183c8a6e8
+    component_hash: 588f263e0aea244863610204a1561135d9750cf9bb2b148c86fa5de0769d9d59
     dependencies:
     - name: espressif/cmake_utilities
       registry_url: https://components.espressif.com
@@ -198,9 +198,9 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 0.1.1
+    version: 0.1.2
   espressif/esp_tinyusb:
-    component_hash: 0ff29f6113c4922691b3d7eee2f29af5fb98b799ef8b198a2956328f7c2296a9
+    component_hash: 0bd9c57b7d17a45336a54949fe49f728c405b6775239dacebed818231d474929
     dependencies:
     - name: idf
       require: private
@@ -214,7 +214,7 @@ dependencies:
     - esp32p4
     - esp32h4
     - esp32s31
-    version: 3.0.0
+    version: 3.0.1
   espressif/esp_websocket_client:
     component_hash: 3fb288702517ef4d75bf933a115f1056ee0c2540d964f9e1d856e0bb67e1dfeb
     dependencies:
@@ -240,7 +240,7 @@ dependencies:
       type: service
     version: 1.5.2
   espressif/mdns:
-    component_hash: 8bcf12e37c58c1d584aef32a02b92548124c7a3a9fcf548d3235c844a035e0f0
+    component_hash: 2fa43caa78cc170842255bc7bf71f306bc815cae12e9496bfb12372423019ac7
     dependencies:
     - name: idf
       require: private
@@ -248,9 +248,9 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.11.1
+    version: 1.15.1
   espressif/spi_nand_flash:
-    component_hash: aa7bae693eee90b2e5e7cd63e67d41f5c30e61a501873b5c2d02838b1b9df6b8
+    component_hash: 78e926c4f83ad83e26959a28d24ae160f74244a3f680472e2b4a9a7c5ae88700
     dependencies:
     - name: espressif/dhara
       registry_url: https://components.espressif.com
@@ -262,7 +262,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 1.4.4
+    version: 1.5.0
   idf:
     source:
       type: idf
@@ -287,15 +287,17 @@ dependencies:
 direct_dependencies:
 - esp-mosaico-bsp
 - espressif/cjson
+- espressif/dhara
 - espressif/esp_codec_dev
 - espressif/esp_lcd_co5300
 - espressif/esp_lcd_touch
 - espressif/esp_lcd_touch_cst816s
 - espressif/esp_websocket_client
 - espressif/mdns
+- espressif/spi_nand_flash
 - idf
 - lvgl/lvgl
 - usb_hs_console
-manifest_hash: 7578cef308f80e31acbc8358fe0e0c01fe40ea02a64ef6279acb05b88a4eed97
+manifest_hash: 91d1047d7d87bd34c86d9f8ad4d266f0b8d8655e33bd76a1fcac36e3228b31b7
 target: esp32s31
 version: 3.0.0

@@ -1,4 +1,5 @@
 #include "hub_cloud.h"
+#include "nvs.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -1716,13 +1717,20 @@ static esp_err_t parse_tokens(const char *json, cloud_tokens_t *tokens)
 static esp_err_t cloud_sign_in(const hub_cloud_settings_t *settings, const installation_key_t *key, cloud_tokens_t *tokens)
 {
     char url[128] = {0};
-    char body[256] = {0};
     snprintf(url, sizeof(url), "%s/auth/signin", CUSTOMER_APP_URL);
-    snprintf(body, sizeof(body), "{\"username\":\"%s\",\"password\":\"%s\"}", settings->username, settings->password);
+    cJSON *credentials = cJSON_CreateObject();
+    if (!credentials) return ESP_ERR_NO_MEM;
+    bool encoded = cJSON_AddStringToObject(credentials, "username", settings->username)
+        && cJSON_AddStringToObject(credentials, "password", settings->password);
+    char *body = encoded ? cJSON_PrintUnformatted(credentials) : NULL;
+    cJSON_Delete(credentials);
+    if (!body) return ESP_ERR_NO_MEM;
 
     http_response_t response = {0};
     int status_code = 0;
     esp_err_t err = cloud_http_request(url, HTTP_METHOD_POST, key, NULL, body, &response, &status_code);
+    memset(body, 0, strlen(body));
+    cJSON_free(body);
     if (err == ESP_OK && status_code >= 200 && status_code < 300) {
         err = parse_tokens(response.data, tokens);
         if (err != ESP_OK) {
@@ -5973,4 +5981,135 @@ esp_err_t hub_cloud_set_schedule(const hub_schedule_entry_t *expected,const hub_
     set_command_result(result,err==ESP_OK,started_us,err==ESP_OK?
         "Schedule confirmed by fresh Cloud readback.":"Schedule result is unconfirmed; refresh before any further edit.");
     free(json); return err;
+}
+
+// USB setup uses the same TLS owner and installation identity as normal operation.
+esp_err_t hub_cloud_setup_account(const char *username, const char *password, const char *installation)
+{
+    if (!username || !username[0] || strlen(username) > HUB_CONFIG_MAX_CLOUD_USERNAME_LEN ||
+        !password || !password[0] || strlen(password) > HUB_CONFIG_MAX_CLOUD_PASSWORD_LEN ||
+        !installation || strlen(installation) > HUB_CONFIG_MAX_INSTALLATION_KEY_LEN) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = cloud_readonly_io_lock();
+    if (err != ESP_OK) return err;
+    hub_cloud_settings_t *settings = calloc(1, sizeof(*settings));
+    installation_key_t *key = calloc(1, sizeof(*key));
+    cloud_tokens_t *tokens = calloc(1, sizeof(*tokens));
+    cJSON *identity = NULL, *registration = NULL;
+    char *body = NULL;
+    http_response_t response = {0};
+    esp_http_client_handle_t client = NULL;
+    if (!settings || !key || !tokens) { err = ESP_ERR_NO_MEM; goto done; }
+    err = hub_config_get_cloud_settings(settings);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) goto done;
+    if (settings->username[0] && strcasecmp(settings->username, username)) { err = ESP_ERR_INVALID_STATE; goto done; }
+    bool first = !settings->installation_key[0];
+    if (first) snprintf(settings->installation_key, sizeof(settings->installation_key), "%s", installation);
+    err = parse_installation_key(settings->installation_key, key);
+    if (err != ESP_OK) goto done;
+    identity = cJSON_Parse(settings->installation_key);
+    const cJSON *pk = cJSON_GetObjectItemCaseSensitive(identity, "public_key");
+    const cJSON *proof = cJSON_GetObjectItemCaseSensitive(identity, "registration_proof");
+    if (first && (!cJSON_IsString(pk) || !cJSON_IsString(proof))) { err = ESP_ERR_INVALID_ARG; goto done; }
+    if (first) {
+        // Commit once before registration; an interrupted attempt resumes with the same identity.
+        err = hub_config_save_cloud_settings(username, NULL, NULL, settings->installation_key, NULL);
+        if (err != ESP_OK) goto done;
+    }
+    err = ensure_time_synced();
+    if (err != ESP_OK) goto done;
+    if (cJSON_IsString(pk) && cJSON_IsString(proof)) {
+        if (strlen(pk->valuestring) > 192 || strlen(proof->valuestring) != 44) { err = ESP_ERR_INVALID_ARG; goto done; }
+        registration = cJSON_CreateObject();
+        if (!registration || !cJSON_AddStringToObject(registration, "pk", pk->valuestring)) { err = ESP_ERR_NO_MEM; goto done; }
+        body = cJSON_PrintUnformatted(registration);
+        if (!body) { err = ESP_ERR_NO_MEM; goto done; }
+        cloud_http_event_context_t context = {.response = &response};
+        char url[128]; snprintf(url, sizeof(url), "%s/auth/init", CUSTOMER_APP_URL);
+        esp_http_client_config_t config = {.url = url, .method = HTTP_METHOD_POST,
+            .timeout_ms = 12000, .event_handler = http_event_handler, .user_data = &context,
+            .crt_bundle_attach = esp_crt_bundle_attach, .buffer_size = CLOUD_HTTP_CLIENT_BUFFER_BYTES,
+            .buffer_size_tx = CLOUD_HTTP_CLIENT_BUFFER_BYTES, .disable_auto_redirect = true};
+        client = esp_http_client_init(&config);
+        if (!client) { err = ESP_ERR_NO_MEM; goto done; }
+        err = esp_http_client_set_header(client, "Content-Type", "application/json");
+        if (err == ESP_OK) err = esp_http_client_set_header(client, "X-App-Installation-Id", key->installation_id);
+        if (err == ESP_OK) err = esp_http_client_set_header(client, "X-Request-Proof", proof->valuestring);
+        if (err == ESP_OK) err = esp_http_client_set_post_field(client, body, strlen(body));
+        if (err == ESP_OK) err = esp_http_client_perform(client);
+        int code = esp_http_client_get_status_code(client);
+        if (err == ESP_OK && (code < 200 || code >= 300)) err = ESP_ERR_INVALID_RESPONSE;
+        if (err != ESP_OK) { record_auth_error("registration", err, code); goto done; }
+        esp_http_client_cleanup(client); client = NULL;
+        hub_http_response_reset(&response);
+    }
+    snprintf(settings->username, sizeof(settings->username), "%s", username);
+    snprintf(settings->password, sizeof(settings->password), "%s", password);
+    err = cloud_sign_in(settings, key, tokens);
+    if (err == ESP_OK) err = hub_config_save_cloud_settings(username, NULL, tokens->refresh_token,
+        settings->installation_key, settings->cloud_serial_number);
+    if (err == ESP_OK) { update_cached_tokens(tokens); clear_auth_error(); }
+done:
+    if (client) esp_http_client_cleanup(client);
+    hub_http_response_reset(&response);
+    cJSON_Delete(identity); cJSON_Delete(registration); cJSON_free(body);
+    free_cloud_context(settings, key, tokens);
+    cloud_readonly_io_unlock();
+    return err;
+}
+
+esp_err_t hub_cloud_setup_machines(const char *selected, cJSON **out)
+{
+    *out = NULL;
+    esp_err_t err = cloud_readonly_io_lock();
+    if (err != ESP_OK) return err;
+    hub_cloud_settings_t *settings = calloc(1, sizeof(*settings));
+    installation_key_t *key = calloc(1, sizeof(*key));
+    cloud_tokens_t *tokens = calloc(1, sizeof(*tokens));
+    http_response_t response = {0};
+    cJSON *root = NULL, *list = NULL;
+    if (!settings || !key || !tokens) { err = ESP_ERR_NO_MEM; goto done; }
+    err = load_cloud_context(settings, key, tokens);
+    if (err != ESP_OK) goto done;
+    int code = 0;
+    char url[128]; snprintf(url, sizeof(url), "%s/things", CUSTOMER_APP_URL);
+    err = cloud_http_request(url, HTTP_METHOD_GET, key, tokens->access_token, NULL, &response, &code);
+    if (err != ESP_OK) goto done;
+    if (code != 200) { err = ESP_ERR_INVALID_RESPONSE; goto done; }
+    root = cJSON_Parse(response.data);
+    if (!cJSON_IsArray(root) || cJSON_GetArraySize(root) > 64) { err = ESP_ERR_INVALID_RESPONSE; goto done; }
+    list = cJSON_CreateArray();
+    if (!list) { err = ESP_ERR_NO_MEM; goto done; }
+    cJSON *item; bool found = false;
+    cJSON_ArrayForEach(item, root) {
+        const char *serial = json_optional_string(item, "serialNumber");
+        const char *name = json_optional_string(item, "name");
+        if (!serial[0] || strlen(serial) > HUB_CONFIG_MAX_MACHINE_SERIAL_LEN) continue;
+        cJSON *entry = cJSON_CreateObject();
+        if (!entry || !cJSON_AddStringToObject(entry, "serial", serial) || !cJSON_AddStringToObject(entry, "name", name)) {
+            cJSON_Delete(entry); err = ESP_ERR_NO_MEM; goto done;
+        }
+        cJSON_AddItemToArray(list, entry);
+        if (selected && !strcmp(selected, serial)) {
+            hub_machine_selection_t selection = {0};
+            snprintf(selection.serial_number, sizeof(selection.serial_number), "%s", serial);
+            snprintf(selection.machine_name, sizeof(selection.machine_name), "%s", name);
+            snprintf(selection.ble_auth_token, sizeof(selection.ble_auth_token), "%s", json_optional_string(item, "bleAuthToken"));
+            snprintf(selection.ble_device_name, sizeof(selection.ble_device_name), "%s", json_optional_string(item, "bleDeviceName"));
+            snprintf(selection.ble_device_address, sizeof(selection.ble_device_address), "%s", json_optional_string(item, "bleDeviceAddress"));
+            preserve_existing_machine_ble_identity(&selection); ensure_machine_ble_name(&selection);
+            err = hub_config_save_cloud_settings(settings->username, settings->password, settings->refresh_token, settings->installation_key, serial);
+            if (err == ESP_OK) err = hub_config_save_machine_selection(serial, selection.machine_name, selection.ble_auth_token,
+                selection.ble_device_name, selection.ble_device_address);
+            if (err != ESP_OK) goto done;
+            found = true;
+        }
+    }
+    if (selected && !found) { err = ESP_ERR_NOT_FOUND; goto done; }
+    *out = list; list = NULL;
+done:
+    cJSON_Delete(root); cJSON_Delete(list); hub_http_response_reset(&response);
+    free_cloud_context(settings, key, tokens);
+    cloud_readonly_io_unlock();
+    if (err == ESP_OK && selected) (void)hub_cloud_request_refresh();
+    return err;
 }

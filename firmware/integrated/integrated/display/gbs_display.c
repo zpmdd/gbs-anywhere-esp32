@@ -1,9 +1,10 @@
 #include "gbs_display.h"
 #include "gbs_ui.h"
 #include "gbs_hub_client.h"
+#include "gbs_smart_steam.h"
+#include "hub_onboarding.h"
 #ifdef HUB_MOSAICO
 #include "hub_touchscreen.h"
-#include "gbs_smart_steam.h"
 #include "hub_grinder_standby.h"
 #include "hub_wifi.h"
 #include "esp_sleep.h"
@@ -187,10 +188,16 @@ static void flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *colo
     for(int y=area->y1;y<=area->y2;++y)
         memcpy(frame+y*WIDTH+area->x1,colors+(y-area->y1)*(area->x2-area->x1+1),(area->x2-area->x1+1)*sizeof(lv_color_t));
     xSemaphoreGive(frame_mutex);
+#ifndef HUB_LCD4B
     size_t count=(area->x2-area->x1+1)*(area->y2-area->y1+1);
     for(size_t i=0;i<count;++i) colors[i].full=(colors[i].full>>8)|(colors[i].full<<8);
+#endif
     esp_err_t err=esp_lcd_panel_draw_bitmap(panel,area->x1,area->y1,area->x2+1,area->y2+1,colors);
     if(err!=ESP_OK) { ESP_LOGW(TAG,"LCD transfer failed: %s",esp_err_to_name(err)); lv_disp_flush_ready(driver); }
+#ifdef HUB_LCD4B
+    // RGB draw_bitmap copies this tile into the PSRAM framebuffer synchronously.
+    else lv_disp_flush_ready(driver);
+#endif
     record_performance(PERF_FLUSH,esp_timer_get_time()-started);
 }
 
@@ -279,9 +286,8 @@ static bool submit(gbs_ui_action_t action,double value,uint32_t request_id,const
 {
     (void)context;
     if(action==GBS_ACTION_MODE) return request_mode(value!=0);
-#ifdef HUB_MOSAICO
+    if(action==GBS_ACTION_SETUP) { hub_onboarding_open(); return true; }
     if(action==GBS_ACTION_SMART_STEAM) return (value==0||value==1)&&gbs_smart_steam_enable(value!=0)==ESP_OK;
-#endif
     const char *key=NULL;
     if(action==GBS_ACTION_BRIGHTNESS) key="brightness";
     else if(action==GBS_ACTION_DIM) key="dim";

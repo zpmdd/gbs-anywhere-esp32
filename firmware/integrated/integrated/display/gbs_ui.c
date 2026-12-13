@@ -74,7 +74,7 @@ enum { BG = 0x101610, SURFACE = 0x202420, LINE = 0x343734, TEXT = 0xf4f0e4, MUTE
 #endif
 enum { BACK = 100, MINUS, PLUS, APPLY, CONFIRM, DISCARD, KEEP,
        MODE_MONITOR, MODE_ACTIVE, BRIGHTNESS, DIM, DISPLAY_SAVE, STEAM_TOGGLE,
-       ROTATION_TOGGLE, SOUND_VOLUME, SOUND_SAVE, SCALE_REFRESH, DIM_SAVE, SMART_STEAM_TOGGLE, GRINDER_FOLLOW_SAVE,
+       ROTATION_TOGGLE, SOUND_VOLUME, SOUND_SAVE, SCALE_REFRESH, DIM_SAVE, SMART_STEAM_TOGGLE, USB_SETUP, GRINDER_FOLLOW_SAVE,
        DATA_REFRESH, DATA_PREVIOUS, DATA_NEXT, PLAN_ENABLED, PLAN_STEAM, PLAN_APPLY, PLAN_SEND,
        HOUR_MINUS, HOUR_PLUS, MINUTE_MINUS, MINUTE_PLUS, PRESET = 200, CHOICE = 400, DATA_ROW = 500, PLAN_DAY = 600 };
 enum { F_COFFEE, F_COFFEE_TARGET, F_STEAM, F_STEAM_CURRENT, F_STEAM_TARGET, F_WEIGHT, F_STAGE,
@@ -534,6 +534,11 @@ static void event(lv_event_t *e)
         snprintf(ui.preference_notice,sizeof(ui.preference_notice),"%s",ok?"已保存":"保存失败，请重试");ui.preference_notice_until=ui.now+2500;render();return;
     }
     if(a==ROTATION_TOGGLE) { toggle_rotation(); return; }
+    if(a==USB_SETUP) {
+        bool ok=ui.submit&&ui.submit(GBS_ACTION_SETUP,1,0,NULL,ui.context);
+        snprintf(ui.preference_notice,sizeof(ui.preference_notice),"%s",ok?"USB 10 min":"暂时无法设置");
+        ui.preference_notice_until=ui.now+10000;render();return;
+    }
     if(a==SMART_STEAM_TOGGLE) {
         bool enabled=!ui.machine.smart_steam.enabled;
         bool ok=ui.machine.smart_steam_available&&ui.submit&&ui.submit(GBS_ACTION_SMART_STEAM,enabled,0,NULL,ui.context);

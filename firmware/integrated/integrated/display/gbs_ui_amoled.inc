@@ -3,7 +3,7 @@
 /* The RGB565 surface uses the nearest representable shade to the approved #20271e. */
 enum { AM_OFFLINE=0x858c86, AM_ERROR=0xf08f83, AM_FUTURE=0xb9b7ba };
 static bool am_top;
-static lv_obj_t *am_machine,*am_ble,*am_detail,*am_phase_question,*am_boiler_clock[2],*am_boiler_title[2];
+static lv_obj_t *am_machine,*am_ble,*am_detail,*am_phase_question,*am_boiler_clock[2],*am_boiler_title[2],*am_scale_hit;
 static lv_obj_t *am_nodes[GBS_FLOW_COUNT],*am_node_rings[GBS_FLOW_COUNT],*am_node_icons[GBS_FLOW_COUNT],*am_node_labels[GBS_FLOW_COUNT],*am_node_questions[GBS_FLOW_COUNT];
 static bool amoled_manual_weight_view(gbs_ui_stage_t stage)
 {
@@ -80,7 +80,10 @@ static void amoled_top(void)
     ui.battery_charging=label(lv_scr_act(),LV_SYMBOL_CHARGE,378,35,12,&lv_font_montserrat_14,GREEN);
     icon(lv_scr_act(),GBS_ICON_FLOW_SETTINGS,396,23,48,MUTED);
     const int pages[]={GBS_PAGE_LINK,GBS_PAGE_MACHINE,GBS_PAGE_CONNECTIONS,GBS_PAGE_SCALE,GBS_PAGE_DEVICE_BATTERY,GBS_PAGE_SETTINGS};
-    for(unsigned i=0;i<6;++i) amoled_hit(28+72*i,12,64,64,pages[i]);
+    for(unsigned i=0;i<6;++i) {
+        lv_obj_t *hit=amoled_hit(28+72*i,12,64,64,pages[i]);
+        if(i==3)am_scale_hit=hit;
+    }
 }
 static void amoled_home(void)
 {
@@ -255,7 +258,7 @@ static const char *smart_steam_caption(void)
     case GBS_STEAM_OUTSIDE: return "保持手动设置";
     case GBS_STEAM_WAIT_IDLE: return "等待制作完成";
     case GBS_STEAM_APPLYING: return s->target?"自动开启中":"自动关闭中";
-    case GBS_STEAM_READY: return s->target?"拿铁 · 蒸汽已开启":"美式 · 蒸汽已关闭";
+    case GBS_STEAM_READY: return s->target?"蒸汽已开启":"蒸汽已关闭";
     case GBS_STEAM_MANUAL: return "本时段手动优先";
     case GBS_STEAM_FAILED: return "自动设置失败";
     case GBS_STEAM_UNKNOWN: return "请核对蒸汽状态";
@@ -268,12 +271,19 @@ static bool amoled_settings_page(void)
 {
     if(ui.page==GBS_PAGE_SMART_STEAM) {
         ui.native_layout=true;amoled_header("智能蒸汽");
-        lv_obj_t *r=amoled_row(lv_scr_act(),"按北京时间自动设置",NULL,100,72,SMART_STEAM_TOGGLE);
+        const gbs_steam_schedule_t *schedule=&ui.machine.smart_steam.schedule;
+        int offset=schedule->utc_offset_minutes,absolute=offset<0?-offset:offset;
+        char title[80];snprintf(title,sizeof(title),"UTC%c%02d:%02d · 开机自动设置",offset<0?'-':'+',absolute/60,absolute%60);
+        lv_obj_t *r=amoled_row(lv_scr_act(),title,NULL,100,72,SMART_STEAM_TOGGLE);
         lv_obj_set_x(r,28);lv_obj_set_width(r,424);
         amoled_toggle(r,371,19,ui.machine.smart_steam.enabled);
         if(!ui.machine.smart_steam_available)lv_obj_add_state(r,LV_STATE_DISABLED);
-        label(lv_scr_act(),"07:00–12:00  美式 · 关闭蒸汽",28,194,424,&gbs_font_20,TEXT);
-        label(lv_scr_act(),"14:00–20:00  拿铁 · 开启蒸汽",28,242,424,&gbs_font_20,TEXT);
+        for(unsigned i=0;i<2;++i) {
+            const gbs_steam_window_t *w=&schedule->windows[i];
+            char row[96];snprintf(row,sizeof(row),"%02u:%02u–%02u:%02u  %s",w->start_minute/60,w->start_minute%60,
+                w->end_minute/60,w->end_minute%60,!w->enabled?"已关闭":w->target?"开启蒸汽":"关闭蒸汽");
+            label(lv_scr_act(),row,28,194+(int)i*48,424,&gbs_font_20,TEXT);
+        }
         label(lv_scr_act(),"其他时间保持原设置",28,294,424,&gbs_font_18,MUTED);
         label(lv_scr_act(),"手动修改本时段优先 · 休眠时暂停",28,330,424,&gbs_font_18,MUTED);
         centered(label(lv_scr_act(),ui.machine.smart_steam_available?smart_steam_caption():"此硬件未启用",28,402,424,&gbs_font_20,GOLD));
@@ -299,6 +309,7 @@ static bool amoled_settings_page(void)
         const int pages[]={GBS_PAGE_MACHINE,GBS_PAGE_COFFEES,GBS_PAGE_SCHEDULE,GBS_PAGE_DISPLAY,GBS_PAGE_MODE,GBS_PAGE_CONNECTIONS,GBS_PAGE_ABOUT};
         const gbs_icon_t symbols[]={GBS_ICON_COFFEE,GBS_ICON_HISTORY,GBS_ICON_CLOCK,GBS_ICON_SUN,GBS_ICON_LINK,GBS_ICON_WIFI,GBS_ICON_HELP_CIRCLE};
         for(int i=0;i<7;++i){lv_obj_t *r=amoled_row(ui.body,"",NULL,i*68,68,pages[i]);icon(r,symbols[i],0,23,22,i==4?GREEN:MUTED);label(r,names[i],34,19,280,&gbs_font_23,TEXT);icon(r,GBS_ICON_CHEVRON_RIGHT,402,23,22,MUTED);if(i==4){lv_obj_t *v=label(r,ui.bridge.active?"运行":"监测",314,22,75,&gbs_font_20,MUTED);lv_obj_set_style_text_align(v,LV_TEXT_ALIGN_RIGHT,0);}}
+        amoled_row(ui.body,"USB 电脑配置","开启 10 分钟",8*68,68,USB_SETUP);
         if(ui.machine.smart_steam_available)amoled_row(ui.body,"智能蒸汽",ui.machine.smart_steam.enabled?"已开启":"已关闭",7*68,68,GBS_PAGE_SMART_STEAM);
     } else {
         lv_obj_t *r=amoled_row(ui.body,"屏幕亮度",NULL,0,68,GBS_PAGE_BRIGHTNESS);lv_obj_t *v=field(r,F_BRIGHTNESS,302,20,122,&gbs_amoled_number_24,MUTED);lv_obj_set_style_text_align(v,LV_TEXT_ALIGN_RIGHT,0);
@@ -310,9 +321,13 @@ static bool amoled_settings_page(void)
 #else
         r=amoled_row(ui.body,"自动调暗 / 熄屏","60s 调暗 · 120s 熄屏",68,68,DIM_SAVE);amoled_toggle(r,371,19,ui.dim);
 #endif
+#ifdef HUB_LCD4B
+        r=amoled_row(ui.body,"屏幕方向","固定方向",136,68,-1);
+#else
         const char *sides[]={"右侧","下侧","左侧","上侧"};char direction[32];
         snprintf(direction,sizeof(direction),"C口%s",sides[(unsigned)ui.device.orientation<4?(unsigned)ui.device.orientation:0]);
         r=amoled_row(ui.body,"屏幕方向",NULL,136,68,GBS_PAGE_ORIENTATION);v=label(r,ui.auto_rotate?"自动":direction,282,22,108,&gbs_font_20,MUTED);lv_obj_set_style_text_align(v,LV_TEXT_ALIGN_RIGHT,0);icon(r,GBS_ICON_CHEVRON_RIGHT,402,23,22,MUTED);
+#endif
         r=amoled_row(ui.body,"音量",NULL,204,68,GBS_PAGE_SOUND);v=field(r,F_SOUND,272,20,118,&gbs_amoled_number_24,MUTED);lv_obj_set_style_text_align(v,LV_TEXT_ALIGN_RIGHT,0);icon(r,GBS_ICON_CHEVRON_RIGHT,402,23,22,MUTED);
         amoled_row(ui.body,"麦克风","未启用",272,68,-1);
     }
@@ -352,6 +367,9 @@ static void amoled_refresh(void)
     uint32_t battery_color=battery_age>=0&&battery_age<3600?(battery_percent<=20?WARN:GREEN):AM_OFFLINE;
     char text[96];
     if(ui.scale_shape) {
+        refresh_hidden(ui.scale_shape,ui.machine.scale_disabled);
+        if(ui.fields[F_SCALE])refresh_hidden(ui.fields[F_SCALE],ui.machine.scale_disabled);
+        if(am_top&&am_scale_hit)refresh_hidden(am_scale_hit,ui.machine.scale_disabled);
         refresh_color(ui.scale_shape,LV_STYLE_IMG_RECOLOR,lv_color_hex(scale_color),0);
         refresh_color(ui.fields[F_SCALE],LV_STYLE_TEXT_COLOR,lv_color_hex(battery_color),0);
         if(scale_current) snprintf(text,sizeof(text),"%u%%",ui.machine.scale_battery_percent);
@@ -475,14 +493,18 @@ static void amoled_refresh(void)
             else if(!strcmp(ui.bridge.recipe_phase,"skipped")) subtitle="本杯未自动设定液重";
         }
     } else if(stage==GBS_UI_SENDING) {
-        title="回传磨豆机";snprintf(text,sizeof(text),"实测 %.1fg · %.1fs",ui.flow.result_grams,ui.flow.result_seconds);subtitle=text;
+        title="回传磨豆机";
+        if(ui.flow.time_only)snprintf(text,sizeof(text),"萃取时间 %.1fs · 无实测重量",ui.flow.result_seconds);
+        else snprintf(text,sizeof(text),"实测 %.1fg · %.1fs",ui.flow.result_grams,ui.flow.result_seconds);
+        subtitle=text;
     } else if(stage==GBS_UI_RECEIVED) {
-        title="本杯已完成";
+        title="本杯已回传";
         if(ui.bridge.capped_feedback_seconds>0)
             snprintf(text,sizeof(text),"实测 %.3fs · 回传 %.3fs",ui.bridge.result_seconds,ui.bridge.capped_feedback_seconds);
-        else snprintf(text,sizeof(text),"磨豆机已接收 · %.1fg / %.1fs",ui.bridge.result_grams,ui.bridge.result_seconds);
+        else if(ui.bridge.result_grams<=0)snprintf(text,sizeof(text),"萃取时间 %.1fs",ui.bridge.result_seconds);
+        else snprintf(text,sizeof(text),"实测 %.1fg / %.1fs",ui.bridge.result_grams,ui.bridge.result_seconds);
         subtitle=text;
-        caption="回传成功";glyph=GBS_ICON_CHECK;color=GREEN;
+        caption="调磨状态未确认";glyph=GBS_ICON_CHECK;color=GREEN;
     } else if(stage==GBS_UI_UNKNOWN) {
         title="回传结果未确认";
         if(ui.bridge.unconfirmed_grams>0&&ui.bridge.unconfirmed_seconds>0) {
@@ -643,6 +665,7 @@ static void amoled_refresh(void)
     if(manual) {target=ui.requested;selected=ui.control==GBS_UI_CONTROL_CONFIRMED?target:NAN;awaiting=ui.control==GBS_UI_CONTROL_PENDING;}
     for(unsigned i=0;i<4;++i) {
         bool preview=i==3&&awaiting&&gbs_ui_variable_weight_valid(target);
+        refresh_hidden(ui.presets[i],ui.machine.scale_disabled);
         unsigned grams=preview?(unsigned)target:preset_value(i);
         char weight[8];snprintf(weight,sizeof(weight),"%u",grams);
         lv_obj_t *number=lv_obj_get_child(ui.preset_faces[i],0);

@@ -739,17 +739,17 @@ static void amoled_manual_after_receipt_test(const char *directory)
     if(directory) save_screen(directory,"manual-after-receipt-pending");
     assert(pending&&requests==count+1&&requested==40);
     assert(find_text(lv_scr_act(),"正在设定液重"));
-    assert(!find_text(lv_scr_act(),"本杯已完成")&&!find_text_containing(lv_scr_act(),"37.0s"));
+    assert(!find_text(lv_scr_act(),"本杯已回传")&&!find_text_containing(lv_scr_act(),"37.0s"));
     assert_amoled_preset(4); assert_amoled_outline(3);
     finish_requested();
-    assert(find_text(lv_scr_act(),"液重已设定")&&!find_text(lv_scr_act(),"本杯已完成"));
+    assert(find_text(lv_scr_act(),"液重已设定")&&!find_text(lv_scr_act(),"本杯已回传"));
     assert_amoled_preset(3); assert_amoled_outline(-1);
     assert(gbs_ui_take_tone()==GBS_TONE_SUCCESS&&gbs_ui_take_tone()==GBS_TONE_NONE);
     gbs_ui_set_bridge(&bridge); gbs_ui_set_machine(&machine); gbs_ui_tick(11000);
     assert_idle_refresh(); assert_amoled_preset(3); assert_amoled_outline(-1);
     if(directory) save_screen(directory,"manual-after-receipt-confirmed");
     gbs_ui_show(GBS_PAGE_LINK);
-    assert(find_text(lv_scr_act(),"已设定")&&!find_text(lv_scr_act(),"已接收"));
+    assert(find_text(lv_scr_act(),"已设定")&&!find_text(lv_scr_act(),"收到回执"));
     assert(find_text(lv_scr_act(),"设定已完成")&&!find_text(lv_scr_act(),"设定已完成，本次自动跟随已取消"));
     if(directory) save_screen(directory,"manual-after-receipt-detail");
     gbs_ui_show(GBS_PAGE_HOME);
@@ -771,10 +771,11 @@ static void amoled_manual_after_receipt_test(const char *directory)
     bridge.job=false; ++bridge.successes; bridge.result_grams=39.9; bridge.result_seconds=26.1;
     bridge.flow_result_valid=true; bridge.flow_result_grams=39.9; bridge.flow_result_seconds=26.1;
     gbs_ui_set_bridge(&bridge);
-    assert(find_text(lv_scr_act(),"本杯已完成")&&find_text_containing(lv_scr_act(),"39.9")&&!find_text(lv_scr_act(),"液重已设定"));
+    assert(find_text(lv_scr_act(),"本杯已回传")&&find_text_containing(lv_scr_act(),"39.9")&&!find_text(lv_scr_act(),"液重已设定"));
+    assert(find_text(lv_scr_act(),"调磨状态未确认"));
     assert_amoled_preset(3); assert_amoled_outline(-1);
     click("36g"); gbs_ui_control_result(command_id,GBS_UI_CONTROL_FAILED); pending=false;
-    assert(find_text(lv_scr_act(),"液重设定失败")&&!find_text(lv_scr_act(),"本杯已完成"));
+    assert(find_text(lv_scr_act(),"液重设定失败")&&!find_text(lv_scr_act(),"本杯已回传"));
     assert_amoled_preset(4); assert_amoled_outline(-1);
     click("20g"); gbs_ui_control_result(command_id,GBS_UI_CONTROL_UNKNOWN); pending=false;
     assert(find_text(lv_scr_act(),"设定结果未确认")&&!find_text(lv_scr_act(),"液重已设定"));
@@ -1506,7 +1507,7 @@ static void amoled_self_test(const char *directory)
     assert(!find_text_containing(lv_scr_act(),"0.0g")&&!find_text_containing(lv_scr_act(),"0.0s"));
     gbs_ui_init(submit,NULL); scene(2); bridge.recipe_enabled=true; bridge.recipe_grams=30; strcpy(bridge.recipe_phase,"applied");
     gbs_ui_set_bridge(&bridge); gbs_ui_tick(bridge.job_deadline_ms);
-    assert(find_text(lv_scr_act(),"正在结束本杯")&&find_text(lv_scr_act(),"00:00")&&!find_text(lv_scr_act(),"本杯已完成"));
+    assert(find_text(lv_scr_act(),"正在结束本杯")&&find_text(lv_scr_act(),"00:00")&&!find_text(lv_scr_act(),"本杯已回传"));
     machine.stale=true; gbs_ui_set_machine(&machine); assert(find_text(lv_scr_act(),"正在结束本杯"));
     if(directory) save_screen(directory,"amoled-wait-expired");
     bridge.pending=bridge.canceling=true;bridge.observed_ms=bridge.job_deadline_ms+1;
@@ -1592,7 +1593,7 @@ static void amoled_self_test(const char *directory)
     if(directory)save_screen(directory,"measurement-return-30.2");
     gbs_ui_show(GBS_PAGE_RECORD);assert(find_text(lv_scr_act(),"30.2")&&find_text(lv_scr_act(),"27.7"));
     bridge.job=bridge.pending=false;bridge.successes=1;bridge.result_grams=30.2;bridge.result_seconds=27.7;strcpy(bridge.outcome,"success");gbs_ui_set_bridge(&bridge);
-    assert(find_text(lv_scr_act(),"已接收")&&find_text(lv_scr_act(),"30.2"));
+    assert(find_text(lv_scr_act(),"收到回执")&&find_text(lv_scr_act(),"30.2"));
     bridge.flow_result_grams=bridge.result_grams=29.4;
     bridge.flow_result_seconds=bridge.result_seconds=82.315;
     bridge.capped_feedback_seconds=65.535;
@@ -1730,7 +1731,7 @@ static void approved_frame(const char *directory,const char *name,int64_t now)
         {"03-apply-recipe","同步咖啡机","02:52","ddaww"},
         {"04-wait-result","等待本杯结果","02:43","dddaw"},
         {"05-send-result","回传磨豆机","01:58","dddda"},
-        {"06-complete","本杯已完成",NULL,"ddddd"},
+        {"06-complete","本杯已回传",NULL,"ddddd"},
         {"07-recipe-failed","配方读取失败","02:45","wfwww"},
         {"08-setting-failed","咖啡机设定失败","02:42","ddfww"},
         {"09-setting-unknown","设定结果未确认","02:42","dduww"},

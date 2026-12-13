@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real S31 automation adapter with synthetic storage and commands."""
+"""Exercise the shared automation adapter with synthetic storage and commands."""
 from pathlib import Path
 import os
 import subprocess
@@ -25,6 +25,8 @@ static unsigned refreshes;
 static hub_cloud_snapshot_status_t cloud;
 static unsigned char blob[256];
 static size_t blob_size;
+static gbs_steam_schedule_t schedule_blob;
+static bool schedule_saved;
 static hub_command_lookup_status_t lookup=HUB_COMMAND_LOOKUP_INFLIGHT;
 static hub_control_result_t command_result;
 static esp_err_t command_error;
@@ -42,9 +44,10 @@ esp_err_t nvs_get_u8(nvs_handle_t h,const char *key,uint8_t *value)
 esp_err_t nvs_set_u8(nvs_handle_t h,const char *key,uint8_t value)
 {(void)h;assert(!strcmp(key,"enabled"));config=value;return ESP_OK;}
 esp_err_t nvs_get_blob(nvs_handle_t h,const char *key,void *value,size_t *size)
-{(void)h;assert(!strcmp(key,"record"));if(!blob_size)return ESP_ERR_NVS_NOT_FOUND;assert(*size>=blob_size);memcpy(value,blob,blob_size);*size=blob_size;return ESP_OK;}
+{(void)h;if(!strcmp(key,"schedule")){if(!schedule_saved)return ESP_ERR_NVS_NOT_FOUND;assert(*size==sizeof(schedule_blob));memcpy(value,&schedule_blob,sizeof(schedule_blob));return ESP_OK;}if(!strcmp(key,"record"))return ESP_ERR_NVS_NOT_FOUND;assert(!strcmp(key,"state_v2"));if(!blob_size)return ESP_ERR_NVS_NOT_FOUND;assert(*size>=blob_size);memcpy(value,blob,blob_size);*size=blob_size;return ESP_OK;}
 esp_err_t nvs_set_blob(nvs_handle_t h,const char *key,const void *value,size_t size)
-{(void)h;assert(!strcmp(key,"record")&&size<=sizeof(blob));memcpy(blob,value,size);blob_size=size;return ESP_OK;}
+{(void)h;if(!strcmp(key,"schedule")){assert(size==sizeof(schedule_blob));memcpy(&schedule_blob,value,size);schedule_saved=true;return ESP_OK;}assert(!strcmp(key,"state_v2")&&size<=sizeof(blob));memcpy(blob,value,size);blob_size=size;return ESP_OK;}
+esp_err_t nvs_erase_key(nvs_handle_t h,const char *key){(void)h;assert(!strcmp(key,"record"));blob_size=0;return ESP_OK;}
 esp_err_t nvs_commit(nvs_handle_t h){(void)h;++commits;return commit_failure?ESP_FAIL:ESP_OK;}
 const char *hub_cloud_time_status(void){return synchronized?"synchronized":"syncing";}
 void hub_cloud_get_snapshot_status(hub_cloud_snapshot_status_t *out){*out=cloud;}
@@ -172,7 +175,7 @@ int main(void)
     gbs_smart_steam_tick(&m);assert(writes==2&&gbs_smart_steam_status().phase==GBS_STEAM_STORAGE);
     assert(!gbs_smart_steam_write_allowed());
     // No Bluetooth: dated Cloud state is sufficient; stale state and ACK alone are not.
-    utc=1793664000;ms=200000;commit_failure=false;blob_size=0;lookup=HUB_COMMAND_LOOKUP_INFLIGHT;
+    utc=1793664000;ms=200000;commit_failure=false;blob_size=0;config=true;lookup=HUB_COMMAND_LOOKUP_INFLIGHT;
     command_result=(hub_control_result_t){0};cloud=(hub_cloud_snapshot_status_t){.has_cached_snapshot=true,
         .is_connected=true,.machine_powered_on=true,.steam_enabled_known=true,.steam_enabled=true,
         .boiler_observed_ms=ms-90000};m=(gbs_ui_machine_t){0};
@@ -221,6 +224,27 @@ int main(void)
     assert(gbs_smart_steam_status().phase==GBS_STEAM_READY&&writes==4);
     gbs_smart_steam_manual_override();gbs_smart_steam_tick(&m);
     assert(gbs_smart_steam_status().phase==GBS_STEAM_MANUAL&&writes==4);
+    gbs_steam_schedule_t custom=gbs_steam_default_schedule();
+    custom.windows[0].target=true;
+    custom.windows[0].start_minute=450;
+    assert(gbs_smart_steam_configure(true,&custom)==ESP_OK);
+    gbs_smart_steam_tick(&m);assert(writes==4);
+    assert(gbs_smart_steam_status().schedule.windows[0].start_minute==450);
+    char json[640];assert(gbs_smart_steam_json(json,sizeof(json))&&strstr(json,"utcOffsetMinutes"));
+    assert(gbs_smart_steam_init()==ESP_OK);
+    assert(gbs_smart_steam_status().schedule.windows[0].target);
+    // Reboot cannot bypass next-machine-session deferral; stale data is not a power-off.
+    cloud.steam_enabled=false; cloud.boiler_observed_ms=ms; cloud.machine_powered_on=true;
+    gbs_smart_steam_tick(&m);assert(writes==4);
+    cloud.boiler_observed_ms=ms-90000;cloud.machine_powered_on=false;
+    gbs_smart_steam_tick(&m);ms+=61000;gbs_smart_steam_tick(&m);assert(writes==4);
+    cloud.machine_powered_on=true;cloud.boiler_observed_ms=ms;
+    gbs_smart_steam_tick(&m);assert(writes==4);
+    cloud.machine_powered_on=false;gbs_smart_steam_tick(&m);
+    ms+=61000;cloud.boiler_observed_ms=ms;gbs_smart_steam_tick(&m);
+    cloud.machine_powered_on=true;gbs_smart_steam_tick(&m);assert(writes==5);
+    custom.windows[0].end_minute=400;
+    assert(gbs_smart_steam_configure(true,&custom)==ESP_ERR_INVALID_ARG);
     test_grinder_standby_wake();
     puts("Smart steam runtime: BLE/Cloud freshness, bounded reads, storage-before-send, confirmation, manual cancellation, no replay and grinder standby wake PASS");
 }
@@ -236,7 +260,7 @@ def main():
         (temp / "freertos/FreeRTOS.h").write_text(FREERTOS_STUB)
         (temp / "freertos/semphr.h").write_text(SEMPHR_STUB)
         nvs = (ROOT / "integrated/tests/stubs/nvs.h").read_text()
-        (temp / "nvs.h").write_text(nvs + "\nesp_err_t nvs_get_u8(nvs_handle_t,const char*,uint8_t*);\nesp_err_t nvs_set_u8(nvs_handle_t,const char*,uint8_t);\n")
+        (temp / "nvs.h").write_text(nvs + "\nesp_err_t nvs_erase_key(nvs_handle_t,const char*);\nesp_err_t nvs_get_u8(nvs_handle_t,const char*,uint8_t*);\nesp_err_t nvs_set_u8(nvs_handle_t,const char*,uint8_t);\n")
         (temp / "test.c").write_text(HARNESS)
         display = ROOT / "integrated/display"
         subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",

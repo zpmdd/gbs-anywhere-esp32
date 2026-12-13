@@ -159,3 +159,7 @@ const char *hub_cloud_readonly_diagnostics_json(void);
 esp_err_t hub_cloud_set_schedule(const hub_schedule_entry_t *expected, const hub_schedule_entry_t *requested, hub_cloud_command_result_t *result);
 
 esp_err_t hub_cloud_set_bbw_mode_checked_with_deadline(const char *mode,int preset_grams,bool require_no_stored_match,const hub_command_deadline_t *deadline,uint32_t reserve_after_ms,hub_cloud_command_result_t *result);
+
+typedef struct cJSON cJSON;
+esp_err_t hub_cloud_setup_account(const char *username, const char *password, const char *installation);
+esp_err_t hub_cloud_setup_machines(const char *selected_serial, cJSON **machines);

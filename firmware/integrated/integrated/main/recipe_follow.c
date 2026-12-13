@@ -1,6 +1,7 @@
 #include "recipe_follow.h"
 #include "network.h"
 #include "hub_grinder.h"
+#include "hub_features.h"
 #include "hub_cloud.h"
 #include "hub_brew_timer.h"
 #include "hub_command_coordinator.h"
@@ -22,7 +23,7 @@ static atomic_uint job_generation;
 static SemaphoreHandle_t probe_mutex;
 static char probe_requested[37], job_uuid[37], command_id[37];
 static int64_t probe_requested_us;
-static bool attempted, probe;
+static bool attempted, probe, target_needed;
 static const char *phase = "disabled";
 static gbs_recipe_match_t match;
 static unsigned bytes, elapsed_ms;
@@ -74,7 +75,7 @@ bool gbs_recipe_follow_can_write(void)
     // shortcut: no verified extraction-start feed yet; require applied status before pulling a shot until that feed is wired.
     if (hub_brew_timer_is_brewing()) gbs_recipe_follow_cancel();
     uint32_t deadline = atomic_load(&permit_until_ms), now = (uint32_t)(esp_timer_get_time() / 1000);
-    return atomic_load(&enabled) && deadline && (int32_t)(deadline - now) > 0;
+    return hub_features_scale_enabled() && atomic_load(&enabled) && deadline && (int32_t)(deadline - now) > 0;
 }
 
 bool gbs_recipe_follow_generation_can_write(uint32_t generation)
@@ -83,7 +84,7 @@ bool gbs_recipe_follow_generation_can_write(uint32_t generation)
         generation == atomic_load(&job_generation);
 }
 
-void gbs_recipe_follow_begin(const char *uuid)
+void gbs_recipe_follow_begin(const char *uuid, bool need_target)
 {
     gbs_recipe_follow_cancel();
     if (atomic_fetch_add(&job_generation, 1) == UINT32_MAX) atomic_store(&job_generation, 1);
@@ -91,9 +92,17 @@ void gbs_recipe_follow_begin(const char *uuid)
     weight_attempts = 0;
     retry_at_us = 0;
     memset(&recipe_machine, 0, sizeof(recipe_machine));
+    target_needed = need_target;
     memset(&match, 0, sizeof(match)); bytes = elapsed_ms = 0; last_error = ESP_OK;
     phase = atomic_load(&enabled) ? "waiting" : "disabled";
     if (atomic_load(&enabled)) atomic_store(&permit_until_ms, (uint32_t)(esp_timer_get_time() / 1000) + RECIPE_WINDOW_MS);
+}
+
+bool gbs_recipe_follow_target(const char *uuid, double *grams)
+{
+    if (!uuid || !grams || strcmp(uuid, job_uuid) || !attempted || last_error != ESP_OK || match.grams <= 0) return false;
+    *grams = match.grams;
+    return true;
 }
 
 static void submit_matched_weight(void)
@@ -164,7 +173,7 @@ void gbs_recipe_follow_tick(bool accepted)
         return;
     }
     if (!job_uuid[0] || attempted || (!probe && !accepted)) return;
-    if (!probe && !gbs_recipe_follow_can_write()) { attempted = true; phase = "skipped"; return; }
+    if (!probe && !target_needed && !gbs_recipe_follow_can_write()) { attempted = true; phase = "skipped"; return; }
     if (hub_command_interactive_pending()) return;
     attempted = true; phase = "reading";
     last_error = gbs_grinder_recipe(job_uuid, &match, &bytes, &elapsed_ms);
@@ -174,7 +183,7 @@ void gbs_recipe_follow_tick(bool accepted)
         probe = false; hub_grinder_end_recipe_probe(); return;
     }
     if (last_error != ESP_OK) { phase = "failed"; gbs_recipe_follow_cancel(); return; }
-    if (!gbs_recipe_follow_can_write()) { phase = "skipped"; return; }
+    if (!gbs_recipe_follow_can_write()) { phase = target_needed ? "target_ready" : "skipped"; return; }
     submit_matched_weight();
 }
 

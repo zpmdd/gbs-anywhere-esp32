@@ -66,5 +66,24 @@ int main(void)
     // A local network outage cannot rearm a continuously running machine.
     in.fresh=false; in.network_ready=false; in.now_ms+=70000;
     assert(!gbs_steam_policy_step(&p,&in)&&p.session);
+    gbs_steam_schedule_t custom=gbs_steam_default_schedule();
+    assert(gbs_steam_schedule_valid(&custom));
+    custom.utc_offset_minutes=0;
+    custom.windows[0]=(gbs_steam_window_t){true,true,60,120};
+    custom.windows[1].enabled=false;
+    assert(gbs_steam_schedule_window(MIDNIGHT+3599,&custom)==0);
+    assert(gbs_steam_schedule_window(MIDNIGHT+3600,&custom)%3==1);
+    assert(gbs_steam_schedule_window(MIDNIGHT+7200,&custom)==0);
+    p=(gbs_steam_policy_t){.status.enabled=true};in=input();
+    in.unix_seconds=MIDNIGHT+3600;in.steam_enabled=false;in.schedule=&custom;
+    assert(gbs_steam_policy_step(&p,&in)&&p.status.target);
+    custom.windows[1]=(gbs_steam_window_t){true,false,90,180};
+    assert(!gbs_steam_schedule_valid(&custom));
+    custom.windows[1].start_minute=120;
+    assert(gbs_steam_schedule_valid(&custom));
+    custom.windows[0].start_minute=120;
+    assert(!gbs_steam_schedule_valid(&custom));
+    custom=gbs_steam_default_schedule();custom.utc_offset_minutes=841;
+    assert(!gbs_steam_schedule_valid(&custom));
     puts("Smart steam policy: Beijing boundaries, fresh clock, busy/deferred, manual override and no-replay PASS");
 }

@@ -17,3 +17,11 @@ dependencies:
     version: 2654a4a9f76f5d7ea108e4dff7ade7b1df4c1c5c
     rules:
       - if: "target == esp32s31"
+  espressif/spi_nand_flash:
+    version: "1.5.0"
+    rules:
+      - if: "target == esp32s31"
+  espressif/dhara:
+    version: "1.1.0"
+    rules:
+      - if: "target == esp32s31"

@@ -11,6 +11,7 @@
 #include "hub_cloud_websocket.h"
 #include "hub_command_coordinator.h"
 #include "hub_config.h"
+#include "hub_features.h"
 #include "hub_event_log.h"
 #include "hub_http.h"
 #include "hub_https.h"
@@ -28,6 +29,7 @@
 
 #ifdef HUB_GRINDER
 #include "hub_grinder.h"
+#include "hub_onboarding.h"
 #endif
 #ifdef HUB_TOUCHSCREEN
 #include "gbs_display.h"
@@ -88,6 +90,8 @@ void app_main(void)
     hub_event_log_record("boot", "appStart", true, LAMABUDDY_FIRMWARE_VERSION);
 
     ESP_ERROR_CHECK(hub_config_init());
+    esp_err_t feature_error = hub_features_init();
+    if (feature_error != ESP_OK) ESP_LOGW(TAG, "Optional features disabled: %s", esp_err_to_name(feature_error));
     /*
      * Neither Wi-Fi nor Bluetooth RF entropy is available yet. Keep the
      * bootloader hardware entropy source active across both first-run bearer
@@ -163,6 +167,8 @@ void app_main(void)
         }
     }
 #ifdef HUB_GRINDER
+    esp_err_t onboarding_err = hub_onboarding_start();
+    if(onboarding_err!=ESP_OK) ESP_LOGW(TAG,"USB setup unavailable: %s",esp_err_to_name(onboarding_err));
     esp_err_t grinder_err=hub_grinder_start();
     if(grinder_err!=ESP_OK) ESP_LOGW(TAG,"Grinder unavailable: %s",esp_err_to_name(grinder_err));
 #endif

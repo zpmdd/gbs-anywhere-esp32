@@ -10,14 +10,22 @@ static bool listed_job, ongoing, fail_poll, fail_accept_reply, fail_done_reply, 
 static bool fail_commit, fail_commit_after_done, stored, staged;
 static unsigned commits;
 static gbs_ledger_t durable_ledger, staged_ledger;
+static feedback_receipt_t durable_receipt, staged_receipt;
+static bool receipt_staged, receipt_stored, fail_receipt;
+static const char *reply_type, *reply_grind;
+static int64_t done_latency_us;
 static int64_t wall_epoch;
 static int accept_calls, done_calls, http_refusal;
 static uint32_t recipe_duration_ms, sent_duration_ms, sent_mass_mg;
 static unsigned recipe_begins, recipe_cancels, recipe_ticks, coffee_reads, baseline_reads;
 static bool idle_background_defer;
+static hub_feedback_mode_t feedback_mode = HUB_FEEDBACK_MEASURED;
+static double recipe_target;
+hub_feedback_mode_t hub_features_feedback_mode(void) { return feedback_mode; }
+bool gbs_recipe_follow_target(const char *uuid, double *grams) { (void)uuid; *grams = recipe_target; return recipe_target > 0; }
 static unsigned idle_defer_queries;
 bool hub_command_idle_background_deferred(void) { ++idle_defer_queries; return idle_background_defer; }
-void gbs_recipe_follow_begin(const char *uuid) { assert(uuid && uuid[0]); ++recipe_begins; baseline_reads = coffee_reads; }
+void gbs_recipe_follow_begin(const char *uuid, bool need_target) { (void)need_target; assert(uuid && uuid[0]); ++recipe_begins; baseline_reads = coffee_reads; }
 void gbs_recipe_follow_cancel(void) { ++recipe_cancels; }
 void gbs_recipe_follow_tick(bool allowed) {
     assert(allowed && accepted && have_job && !pending && coffee_reads == baseline_reads);
@@ -34,14 +42,21 @@ int64_t gbs_now_ms(void) { return wall_epoch + clock_us / 1000; }
 void gbs_uuid(char out[37]) { strcpy(out, "22222222-2222-4222-8222-222222222222"); }
 esp_err_t nvs_set_blob(nvs_handle_t h, const char *k, const void *d, size_t s)
 {
-    (void)h; assert(!strcmp(k,"ledger") && s == sizeof(ledger));
+    (void)h;
     if (fail_storage) return ESP_FAIL;
+    if (!strcmp(k,"receipt_v1")) {
+        assert(s==sizeof(staged_receipt));
+        if (fail_receipt) return ESP_FAIL;
+        memcpy(&staged_receipt,d,s); receipt_staged=true; return ESP_OK;
+    }
+    assert(!strcmp(k,"ledger") && s == sizeof(ledger));
     memcpy(&staged_ledger,d,s); staged=true; return ESP_OK;
 }
 esp_err_t nvs_commit(nvs_handle_t h)
 {
     (void)h; ++commits; if (fail_commit) return ESP_FAIL;
     if (staged) { durable_ledger=staged_ledger; stored=true; staged=false; }
+    if (receipt_staged) { durable_receipt=staged_receipt; receipt_stored=true; receipt_staged=false; }
     return ESP_OK;
 }
 esp_err_t gbs_cloud_coffee(gbs_coffee_t *coffee)
@@ -73,6 +88,9 @@ esp_err_t gbs_grinder(const char *endpoint, const cJSON *body, cJSON **reply, ch
         if (fail_accept_reply) { strcpy(status, "TransportError"); return ESP_ERR_TIMEOUT; }
     } else {
         assert(!strcmp(endpoint, "brewDone")); ++done_calls;
+        clock_us+=done_latency_us;
+        if (reply_type) cJSON_AddStringToObject(*reply,"msgType",reply_type);
+        if (reply_grind) cJSON_AddStringToObject(*reply,"grindUuid",reply_grind);
         sent_duration_ms = (uint32_t)cJSON_GetObjectItem(body, "durationFinalMs")->valuedouble;
         sent_mass_mg = (uint32_t)cJSON_GetObjectItem(body, "massFinalMg")->valuedouble;
         assert(stored&&gbs_seen(&durable_ledger,ID)&&!strcmp(durable_ledger.inflight,ID));
@@ -92,11 +110,14 @@ static void reset(void)
 {
     recipe_duration_ms = 30000;
     sent_duration_ms = sent_mass_mg = 0;
+    feedback_mode = HUB_FEEDBACK_MEASURED; recipe_target = 0;
     atomic_store(&admission,0);
     memset(&ledger, 0, sizeof(ledger)); ledger.version = 1;
     memset(&grinder_health, 0, sizeof(grinder_health)); memset(&cloud_health, 0, sizeof(cloud_health));
     memset(&latest, 0, sizeof(latest)); memset(&current, 0, sizeof(current));
     memset(&answer, 0, sizeof(answer)); event_uuid[0]=0;
+    memset(&last_receipt,0,sizeof(last_receipt)); job_accepts=0; job_last_accept_ms=result_observed_ms=0;
+    receipt_staged=receipt_stored=fail_receipt=false; reply_type=reply_grind=NULL; done_latency_us=0;
     memset(&last_result, 0, sizeof(last_result)); last_job_uuid[0]=0;
     active = cloud_initialized = storage_ok = true;
     atomic_store(&desired_active, true); atomic_store(&wifi_online, true);
@@ -117,6 +138,8 @@ static void reset(void)
 static void cold_boot(void)
 {
     gbs_ledger_t persisted=durable_ledger;
+    feedback_receipt_t persisted_receipt=durable_receipt;
+    bool had_receipt=receipt_stored;
     bool had_record=stored, remote_listed=listed_job, remote_ongoing=ongoing;
     gbs_coffee_t remote_coffee=fake_coffee;
     int64_t wall_now=gbs_now_ms()+3000;
@@ -127,6 +150,8 @@ static void cold_boot(void)
     if (had_record) ledger=persisted;
     baseline_jobs=true; cloud_initialized=false;
     restore_ledger(had_record?ESP_OK:ESP_ERR_NVS_NOT_FOUND,sizeof(ledger));
+    if (had_receipt) { last_receipt=durable_receipt=persisted_receipt; receipt_stored=true; }
+    restore_feedback_receipt(had_receipt?ESP_OK:ESP_ERR_NVS_NOT_FOUND,sizeof(last_receipt));
     assert(!have_job&&!pending&&!accepted&&!answer.usable&&!current.uuid[0]);
     assert(!cloud_health.ok&&!grinder_health.ok&&!latest.time_ms);
     assert(!accept_calls&&!done_calls&&!recipe_begins&&!recipe_ticks);
@@ -363,8 +388,47 @@ static void power_follow(void)
 }
 #endif
 
+static void feedback_receipts(void)
+{
+    const char *types[]={"brewDoneRes",NULL,"brewJobsRes","brewDoneRes",NULL};
+    const char *ids[]={ID,NULL,ID,NEW_ID,ID};
+    for(unsigned i=0;i<sizeof(types)/sizeof(types[0]);++i) {
+        reset(); listed_job=true; jobs_tick();
+        clock_us+=51000000; listed_job=true; jobs_tick(); /* The grinder relists a long-running cup. */
+        assert(job_accepts==2 && accepted);
+        clock_us+=41000000; reply_type=types[i]; reply_grind=ids[i]; done_latency_us=120000;
+        int64_t observed=gbs_now_ms();
+        fake_coffee=(gbs_coffee_t){.time_ms=observed-300,.duration_ms=34955,.mass_mg=19800,.usable=true};
+        coffee_tick(); jobs_tick(); coffee_tick();
+        bool mismatch=i==2 || i==3;
+        assert(!have_job && done_calls==1 && ledger.successes==(mismatch?0u:1u));
+        assert(!strcmp(ledger.last_outcome,mismatch?"delivery_unknown":"success"));
+        assert(receipt_stored && durable_receipt.http_status==200 && !strcmp(durable_receipt.status,"Ok"));
+        assert(durable_receipt.coffee_ms==observed-300 && durable_receipt.observed_ms==observed);
+        assert(durable_receipt.request_ms==observed && durable_receipt.response_ms==observed+120);
+        assert(durable_receipt.accepts==2 && durable_receipt.last_accept_ms==observed-41000);
+        assert(durable_receipt.duration_ms==34955 && durable_receipt.mass_mg==19800);
+        assert(durable_receipt.type_echo==(i==2?ECHO_MISMATCH:types[i]?ECHO_MATCH:ECHO_ABSENT));
+        assert(durable_receipt.grind_echo==(i==3?ECHO_MISMATCH:ids[i]?ECHO_MATCH:ECHO_ABSENT));
+        cold_boot();
+        cJSON *j=cJSON_CreateObject(); add_display_state(j);
+        cJSON *r=cJSON_GetObjectItem(j,"last_feedback_receipt");
+        assert(r && !strcmp(cJSON_GetObjectItem(r,"grind_uuid")->valuestring,ID));
+        assert(!strcmp(cJSON_GetObjectItem(r,"brew_event_uuid")->valuestring,"22222222-2222-4222-8222-222222222222"));
+        assert(cJSON_GetObjectItem(r,"response_ms")->valuedouble==observed+120);
+        assert(!have_job && !last_job_uuid[0] && !done_calls);
+        cJSON_Delete(j);
+    }
+    last_receipt.grind_echo=255; restore_feedback_receipt(ESP_OK,sizeof(last_receipt));
+    assert(!last_receipt.grind_uuid[0]);
+    reset(); listed_job=true; jobs_tick(); fail_receipt=true; measured();
+    assert(storage_ok && durable_ledger.successes==1 && !receipt_stored);
+    puts("Grinder receipts: relist, measured timing, optional echoes, mismatches, no replay and restart passed");
+}
+
 int main(void)
 {
+    feedback_receipts();
 #ifdef HUB_MOSAICO
     power_follow();
 #endif
@@ -532,5 +596,16 @@ int main(void)
 
     reset(); listed_job = true; fail_storage = true; jobs_tick();
     assert(!storage_ok && !have_job && accept_calls == 0 && done_calls == 0);
+    reset(); feedback_mode = HUB_FEEDBACK_TIME; listed_job = true; jobs_tick();
+    fake_coffee = (gbs_coffee_t){.time_ms = ledger.watermark_ms + 1000, .duration_ms = 28000, .time_usable = true};
+    coffee_tick(); assert(!done_calls && have_job && invalid_coffee);
+    recipe_target = 36; coffee_tick();
+    assert(done_calls == 1 && ledger.successes == 1 && ledger.last_duration_ms == 28000 && !ledger.last_mass_mg);
+    assert(last_result.recipe_mass && last_result.mass_mg == 36000 && !latest.mass_mg);
+    cJSON *time_state = cJSON_CreateObject(); add_display_state(time_state);
+    assert(cJSON_IsNull(cJSON_GetObjectItem(time_state, "flow_result_grams")));
+    assert(!strcmp(cJSON_GetObjectItem(time_state, "flow_weight_source")->valuestring, "recipe_target"));
+    cJSON_Delete(time_state);
+    reset(); feedback_mode = HUB_FEEDBACK_OFF; listed_job = true; jobs_tick(); measured(); assert(!done_calls);
     puts("PASS: idle-read defer, wake-clock correction, cold-boot dedup/no replay, fresh next cup, worker recovery, ambiguous delivery and NVS failure");
 }

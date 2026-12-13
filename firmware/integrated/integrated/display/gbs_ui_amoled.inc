@@ -1,7 +1,16 @@
 /* Native 480 px layouts use the approved assets and retain the shared control handlers. */
 #include <time.h>
 /* The RGB565 surface uses the nearest representable shade to the approved #20271e. */
-enum { AM_OFFLINE=0x858c86, AM_ERROR=0xf08f83, AM_FUTURE=0xb9b7ba };
+#ifdef HUB_MOSAICO
+enum { AM_OFFLINE=0x718197, AM_ERROR=0xf08f83, AM_FUTURE=0x91a8c8,
+       NODE_Y=277, NODE_SIZE=26, RING_SIZE=30, NODE_LABEL=310,
+       KEYS_Y=318, KEY_HEIGHT=68, FACE_Y=6, FACE_HEIGHT=56, KEY_BASE=39, KEY_INK=BG };
+static lv_obj_t *am_lines[4], *am_measure[4], *am_separator;
+#else
+enum { AM_OFFLINE=0x858c86, AM_ERROR=0xf08f83, AM_FUTURE=0xb9b7ba,
+       NODE_Y=123, NODE_SIZE=36, RING_SIZE=40, NODE_LABEL=166,
+       KEYS_Y=299, KEY_HEIGHT=72, FACE_Y=0, FACE_HEIGHT=72, KEY_BASE=47, KEY_INK=0x161c13 };
+#endif
 static bool am_top;
 static lv_obj_t *am_machine,*am_ble,*am_detail,*am_phase_question,*am_boiler_clock[2],*am_boiler_title[2],*am_scale_hit;
 static lv_obj_t *am_nodes[GBS_FLOW_COUNT],*am_node_rings[GBS_FLOW_COUNT],*am_node_icons[GBS_FLOW_COUNT],*am_node_labels[GBS_FLOW_COUNT],*am_node_questions[GBS_FLOW_COUNT];
@@ -85,25 +94,35 @@ static void amoled_top(void)
         if(i==3)am_scale_hit=hit;
     }
 }
+#ifdef HUB_MOSAICO
+#include "gbs_ui_night.inc"
+#endif
 static void amoled_home(void)
 {
     ui.native_layout=true;
     amoled_top();
     const char *names[]={"磨粉","配方","设定","结果","回传"};
     for(unsigned i=0;i<4;++i) {
+#ifdef HUB_MOSAICO
+        lv_obj_t *line=am_lines[i]=box(lv_scr_act(),72+91*i,NODE_Y-1,63,2,LINE);
+#else
         lv_obj_t *line=box(lv_scr_act(),76+91*i,122,55,3,AM_FUTURE);
+#endif
         lv_obj_set_style_radius(line,0,0);
     }
     for(unsigned i=0;i<GBS_FLOW_COUNT;++i) {
-        am_nodes[i]=box(lv_scr_act(),40+91*i,105,36,36,BG);
+        am_nodes[i]=box(lv_scr_act(),58+91*i-NODE_SIZE/2,NODE_Y-NODE_SIZE/2,NODE_SIZE,NODE_SIZE,BG);
         lv_obj_set_style_radius(am_nodes[i],LV_RADIUS_CIRCLE,0);
-        am_node_rings[i]=icon(lv_scr_act(),GBS_ICON_FLOW_NODE_RING,38+91*i,103,40,AM_FUTURE);
-        am_node_icons[i]=icon(lv_scr_act(),GBS_ICON_FLOW_CLOCK,48+91*i,113,20,AM_FUTURE);
-        am_node_questions[i]=amoled_text(lv_scr_act(),"?",40+91*i,129,36,&gbs_font_16_semibold,WARN);
+        am_node_rings[i]=icon(lv_scr_act(),GBS_ICON_FLOW_NODE_RING,58+91*i-RING_SIZE/2,NODE_Y-RING_SIZE/2,RING_SIZE,AM_FUTURE);
+        am_node_icons[i]=icon(lv_scr_act(),GBS_ICON_FLOW_CLOCK,48+91*i,NODE_Y-10,20,AM_FUTURE);
+        am_node_questions[i]=amoled_text(lv_scr_act(),"?",40+91*i,NODE_Y+6,36,&gbs_font_16_semibold,WARN);
         centered(am_node_questions[i]);
-        am_node_labels[i]=amoled_text(lv_scr_act(),names[i],22+91*i,166,72,&gbs_font_16_semibold,AM_FUTURE);
+        am_node_labels[i]=amoled_text(lv_scr_act(),names[i],22+91*i,NODE_LABEL,72,&gbs_font_16_semibold,AM_FUTURE);
         centered(am_node_labels[i]);
     }
+#ifdef HUB_MOSAICO
+    night_header();
+#else
     amoled_field(F_GLANCE_STAGE,28,234,276,&gbs_font_30_semibold,TEXT);
     amoled_field(F_GLANCE_PATH,30,270,274,&gbs_font_16,MUTED);
     lv_obj_set_style_text_letter_space(ui.fields[F_GLANCE_STAGE],-1,0);
@@ -117,13 +136,17 @@ static void amoled_home(void)
     am_phase_question=amoled_text(lv_scr_act(),"?",365,237,40,&gbs_font_30_semibold,GOLD);centered(am_phase_question);
     am_detail=icon(lv_scr_act(),GBS_ICON_FLOW_CHEVRON_RIGHT,281,252,16,GOLD);
     amoled_hit(24,94,432,187,GBS_PAGE_LINK);
+#endif
     for(unsigned i=0;i<4;++i) {
-        lv_obj_t *b=ui.presets[i]=button(lv_scr_act(),"",24+110*i,299,102,72,PRESET+i,false);
+        lv_obj_t *b=ui.presets[i]=button(lv_scr_act(),"",24+110*i,KEYS_Y,102,KEY_HEIGHT,PRESET+i,false);
         lv_obj_set_style_bg_opa(b,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(b,0,0);
-        lv_obj_t *face=ui.preset_faces[i]=box(b,0,0,102,72,SURFACE);
+#ifdef HUB_MOSAICO
+        lv_obj_set_style_opa(b,LV_OPA_90,LV_STATE_DISABLED);
+#endif
+        lv_obj_t *face=ui.preset_faces[i]=box(b,0,FACE_Y,102,FACE_HEIGHT,SURFACE);
         lv_obj_set_style_radius(face,15,0);
         char text[8];snprintf(text,sizeof(text),"%u",preset_value(i));
-        centered(amoled_text(face,text,0,47,102,&gbs_number_31,TEXT));
+        centered(amoled_text(face,text,0,KEY_BASE,102,&gbs_number_31,TEXT));
         if(i==3) {
             label(face,LV_SYMBOL_EDIT,82,5,16,&lv_font_montserrat_14,MUTED);
             lv_obj_add_event_cb(b,event,LV_EVENT_LONG_PRESSED,(void*)(intptr_t)(PRESET+3));
@@ -144,6 +167,10 @@ static void amoled_home(void)
     amoled_field(F_STEAM_TARGET,339,457,114,&gbs_font_16,MUTED);
     am_boiler_clock[1]=icon(lv_scr_act(),GBS_ICON_FLOW_CLOCK,271,438,21,GOLD);
     amoled_hit(256,391,200,77,GBS_PAGE_STEAM);
+#ifdef HUB_MOSAICO
+    // An opaque, non-interactive top layer lets LVGL skip 70+ controls per tile.
+    gbs_scene_open(lv_scr_act());
+#endif
 }
 
 static void amoled_bottom(const char *text,int action)
@@ -564,6 +591,9 @@ static void amoled_refresh(void)
         detail=ui.control>=GBS_UI_CONTROL_FAILED;
     }
     if(closing) {title="正在结束本杯";subtitle=timed_out?"本杯超时 · 尚无有效结果":"正在结束任务 · 等待确认";caption=timed_out?"本杯剩余":"取消剩余";color=GOLD;}
+#ifdef HUB_MOSAICO
+    night_glance(stage,title,subtitle,caption,glyph,color,detail,manual,closing,timed_out,recipe,startup||app_check);
+#else
     const lv_font_t *headline=strlen(title)>18?&gbs_font_28_semibold:&gbs_font_30_semibold;
     bool recovery=(startup||app_check)&&!manual;
     refresh_font(ui.fields[F_GLANCE_STAGE],headline,0);
@@ -585,12 +615,17 @@ static void amoled_refresh(void)
     set(F_GLANCE_CAPTION,caption);
     refresh_color(ui.fields[F_GLANCE_CAPTION],LV_STYLE_TEXT_COLOR,lv_color_hex(recovery?color:stage==GBS_UI_RECEIVED&&!manual?GREEN:MUTED),0);
     refresh_hidden(am_detail,!detail);refresh_color(am_detail,LV_STYLE_IMG_RECOLOR,lv_color_hex(color==RED?RED:GOLD),0);
+#endif
     const gbs_icon_t waiting[]={GBS_ICON_FLOW_WAIT_GRINDER,GBS_ICON_FLOW_FILE,GBS_ICON_FLOW_UPLOAD,GBS_ICON_FLOW_CLOCK,GBS_ICON_FLOW_UPLOAD};
     for(unsigned i=0;i<GBS_FLOW_COUNT;++i) {
         gbs_ui_flow_node_t node=ui.flow.nodes[i];
         bool timeout=timed_out&&i==GBS_FLOW_RESULT&&node!=GBS_FLOW_DONE;
         if(timed_out&&i==GBS_FLOW_DELIVERY&&node!=GBS_FLOW_DONE)node=GBS_FLOW_SKIPPED;
         uint32_t tint=node==GBS_FLOW_DONE?GREEN:timeout||node==GBS_FLOW_ACTIVE||node==GBS_FLOW_UNKNOWN?WARN:node==GBS_FLOW_FAILED?RED:AM_FUTURE;
+#ifdef HUB_MOSAICO
+        if(!timeout && node==GBS_FLOW_ACTIVE) tint=GOLD;
+        if(i<4) refresh_color(am_lines[i],LV_STYLE_BG_COLOR,lv_color_hex(node==GBS_FLOW_DONE?GREEN:LINE),0);
+#endif
         refresh_color(am_nodes[i],LV_STYLE_BG_COLOR,lv_color_hex(node==GBS_FLOW_DONE?GREEN:BG),0);
         refresh_hidden(am_node_rings[i],node==GBS_FLOW_DONE);
         refresh_color(am_node_rings[i],LV_STYLE_IMG_RECOLOR,lv_color_hex(tint),0);
@@ -598,8 +633,8 @@ static void amoled_refresh(void)
         bool question=node==GBS_FLOW_UNKNOWN&&!timeout;
         refresh_hidden(am_node_questions[i],!question);refresh_hidden(am_node_icons[i],question);
         gbs_icon_t node_icon=node==GBS_FLOW_DONE?GBS_ICON_FLOW_DONE:timeout?GBS_ICON_FLOW_CLOCK:node==GBS_FLOW_FAILED?GBS_ICON_FLOW_ALERT:node==GBS_FLOW_SKIPPED?GBS_ICON_FLOW_MINUS:node==GBS_FLOW_ACTIVE&&i!=GBS_FLOW_RESULT?GBS_ICON_FLOW_REFRESH:waiting[i];
-        int size=node==GBS_FLOW_DONE?22:20;
-        icon_source(am_node_icons[i],node_icon,size);lv_obj_set_pos(am_node_icons[i],58+91*i-size/2,123-size/2);
+        int size=NODE_SIZE==26?(i==0&&node==GBS_FLOW_WAIT?20:16):(node==GBS_FLOW_DONE?22:20);
+        icon_source(am_node_icons[i],node_icon,size);lv_obj_set_pos(am_node_icons[i],58+91*i-size/2,NODE_Y-size/2);
         refresh_color(am_node_icons[i],LV_STYLE_IMG_RECOLOR,lv_color_hex(node==GBS_FLOW_DONE?BG:tint),0);
     }
     bool fresh=ui.machine.available&&!ui.machine.stale;
@@ -676,7 +711,7 @@ static void amoled_refresh(void)
         refresh_num(ui.preset_faces[i],LV_STYLE_BG_GRAD_DIR,LV_GRAD_DIR_NONE,0);
         refresh_color(ui.preset_faces[i],LV_STYLE_BORDER_COLOR,lv_color_hex(GOLD),0);
         refresh_num(ui.preset_faces[i],LV_STYLE_BORDER_WIDTH,pending?2:0,0);
-        refresh_color(number,LV_STYLE_TEXT_COLOR,lv_color_hex(chosen?0x161c13:pending?GOLD:TEXT),0);
+        refresh_color(number,LV_STYLE_TEXT_COLOR,lv_color_hex(chosen?KEY_INK:pending?GOLD:TEXT),0);
         if(i==3)refresh_color(lv_obj_get_child(ui.preset_faces[i],1),LV_STYLE_TEXT_COLOR,lv_color_hex(chosen?BG:MUTED),0);
         if(preview)lv_obj_add_state(ui.presets[i],LV_STATE_DISABLED);
     }

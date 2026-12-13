@@ -1,6 +1,9 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "gbs_ui.h"
+#ifdef HUB_MOSAICO
+#include "gbs_scene.h"
+#endif
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -667,19 +670,28 @@ static void amoled_refresh_test(void)
     tap(240,432);gbs_ui_control_result(command_id,GBS_UI_CONTROL_CONFIRMED);pending=false;assert_idle_refresh();
     puts("AMOLED refresh: unchanged native pages submit zero flushes; telemetry, selection and control changes still refresh");
 }
+#ifdef HUB_MOSAICO
+enum { TEST_OK=0x90c0ff, TEST_SELECTION=0x90c0ff, TEST_OFFLINE=0x718197,
+       TEST_LATER=0x91a8c8, TEST_BG=0x081222, TEST_MUTED=0xbad1ed, TEST_CURRENT=0x90c0ff,
+       TEST_KEYS=318, TEST_NODE=26, TEST_CY=277 };
+#else
+enum { TEST_OK=0xa6edc4, TEST_SELECTION=0xe3bb83, TEST_OFFLINE=0x858c86,
+       TEST_LATER=0xb9b7ba, TEST_BG=0x101410, TEST_MUTED=0xc0c8bd, TEST_CURRENT=0xffc179,
+       TEST_KEYS=299, TEST_NODE=36, TEST_CY=123 };
+#endif
 static void assert_amoled_preset(unsigned selected)
 {
     lv_obj_update_layout(lv_scr_act());
     unsigned found=0;
     for(unsigned i=0;i<lv_obj_get_child_cnt(lv_scr_act());++i) {
         lv_obj_t *button=lv_obj_get_child(lv_scr_act(),i);
-        if(lv_obj_get_y(button)!=299||lv_obj_get_child_cnt(button)!=2) continue;
+        if(lv_obj_get_y(button)!=TEST_KEYS||lv_obj_get_child_cnt(button)!=2) continue;
         int index=(lv_obj_get_x(button)-24)/110;
         if(index<0||index>3) continue;
         lv_obj_t *face=lv_obj_get_child(button,1);
-        if((lv_obj_get_style_bg_color(face,0).full==lv_color_hex(0xe3bb83).full)!=((unsigned)index==selected))
+        if((lv_obj_get_style_bg_color(face,0).full==lv_color_hex(TEST_SELECTION).full)!=((unsigned)index==selected))
             fprintf(stderr,"Preset %d selected mismatch: expected %u, flow %s, outcome %s, request %u\n",index,selected,bridge.recipe_phase,bridge.outcome,command_id);
-        assert((lv_obj_get_style_bg_color(face,0).full==lv_color_hex(0xe3bb83).full)==((unsigned)index==selected));
+        assert((lv_obj_get_style_bg_color(face,0).full==lv_color_hex(TEST_SELECTION).full)==((unsigned)index==selected));
         ++found;
     }
     assert(found==4);
@@ -699,7 +711,7 @@ static void assert_amoled_outline(int outlined)
     unsigned found=0;
     for(unsigned i=0;i<lv_obj_get_child_cnt(lv_scr_act());++i) {
         lv_obj_t *button=lv_obj_get_child(lv_scr_act(),i);
-        if(lv_obj_get_y(button)!=299||lv_obj_get_child_cnt(button)!=2) continue;
+        if(lv_obj_get_y(button)!=TEST_KEYS||lv_obj_get_child_cnt(button)!=2) continue;
         int index=(lv_obj_get_x(button)-24)/110;
         if(index<0||index>3) continue;
         lv_obj_t *face=lv_obj_get_child(button,1);
@@ -714,17 +726,17 @@ static void assert_amoled_nodes(const char *states)
     unsigned found=0,rings=0;
     for(unsigned i=0;i<lv_obj_get_child_cnt(lv_scr_act());++i) {
         lv_obj_t *node=lv_obj_get_child(lv_scr_act(),i);
-        if(lv_obj_get_y(node)==105&&lv_obj_get_width(node)==36&&lv_obj_get_height(node)==36) {
-            int step=(lv_obj_get_x(node)-40)/91;assert(step>=0&&step<GBS_FLOW_COUNT);
+        if(lv_obj_get_y(node)==TEST_CY-TEST_NODE/2&&lv_obj_get_width(node)==TEST_NODE&&lv_obj_get_height(node)==TEST_NODE) {
+            int step=(lv_obj_get_x(node)+TEST_NODE/2-58)/91;assert(step>=0&&step<GBS_FLOW_COUNT);
             assert(lv_obj_get_style_border_width(node,0)==0);
-            assert(lv_obj_get_style_bg_color(node,0).full==lv_color_hex(states[step]=='d'?0xa6edc4:0x101410).full);
+            assert(lv_obj_get_style_bg_color(node,0).full==lv_color_hex(states[step]=='d'?TEST_OK:TEST_BG).full);
             ++found;
         }
-        if(lv_obj_check_type(node,&lv_img_class)&&lv_obj_get_y(node)==103&&lv_obj_get_width(node)==40&&lv_obj_get_height(node)==40) {
-            int step=(lv_obj_get_x(node)-38)/91;assert(step>=0&&step<GBS_FLOW_COUNT);
+        if(lv_obj_check_type(node,&lv_img_class)&&lv_obj_get_y(node)==TEST_CY-TEST_NODE/2-2&&lv_obj_get_width(node)==TEST_NODE+4&&lv_obj_get_height(node)==TEST_NODE+4) {
+            int step=(lv_obj_get_x(node)+TEST_NODE/2+2-58)/91;assert(step>=0&&step<GBS_FLOW_COUNT);
             char state=states[step];
             assert(lv_obj_has_flag(node,LV_OBJ_FLAG_HIDDEN)==(state=='d'));
-            uint32_t color=state=='d'?0xa6edc4:state=='a'||state=='u'||state=='t'?0xffc179:state=='f'?0xe99d8b:0xb9b7ba;
+            uint32_t color=state=='d'?TEST_OK:state=='a'?TEST_CURRENT:state=='u'||state=='t'?0xffc179:state=='f'?0xe99d8b:TEST_LATER;
             assert(lv_obj_get_style_img_recolor(node,0).full==lv_color_hex(color).full);++rings;
         }
     }
@@ -924,7 +936,7 @@ static void amoled_boiler_warmup_test(const char *directory)
     machine.coffee_ready_unix=now+270; machine.steam_ready_unix=now+450;
     gbs_ui_set_machine(&machine); gbs_ui_show(GBS_PAGE_HOME); paint();
     lv_obj_t *coffee=find_text(lv_scr_act(),"5"),*steam=find_text(lv_scr_act(),"8");
-    assert(coffee&&steam&&lv_obj_get_style_text_color(coffee,0).full==lv_color_hex(0xe3bb83).full);
+    assert(coffee&&steam&&lv_obj_get_style_text_color(coffee,0).full==lv_color_hex(TEST_SELECTION).full);
     const lv_font_t *countdown_font=lv_obj_get_style_text_font(coffee,0);
     assert(countdown_font->line_height>=45&&find_text(lv_scr_act(),"咖啡预热")&&find_text(lv_scr_act(),"蒸汽预热"));
     assert_boiler_group_centered("5","8");
@@ -964,33 +976,33 @@ static void amoled_scale_history_test(const char *directory)
     for(unsigned i=0;i<3;++i) {
         char text[16],name[48];snprintf(text,sizeof(text),"%u%%",percentages[i]);
         machine.scale_battery_percent=percentages[i];gbs_ui_set_machine(&machine);
-        gbs_ui_show(GBS_PAGE_HOME);assert_scale_percentage(text,percentages[i]<=20?0xffc179:0xa6edc4);
+        gbs_ui_show(GBS_PAGE_HOME);assert_scale_percentage(text,percentages[i]<=20?0xffc179:TEST_OK);
         assert(!find_text(lv_scr_act(),"28%"));
         if(directory) {snprintf(name,sizeof(name),"scale-current-%u-home",percentages[i]);save_screen(directory,name);}
-        gbs_ui_show(GBS_PAGE_SCALE);assert_scale_percentage(text,percentages[i]<=20?0xffc179:0xa6edc4);
+        gbs_ui_show(GBS_PAGE_SCALE);assert_scale_percentage(text,percentages[i]<=20?0xffc179:TEST_OK);
         assert(!find_text(lv_scr_act(),"上次电量"));
     }
     gbs_ui_show(GBS_PAGE_HOME);
-    gbs_ui_tick(machine.scale_observed_ms+180000);assert_scale_percentage("100%",0xa6edc4);
-    gbs_ui_tick(machine.scale_observed_ms+300000);assert_scale_percentage("28%",0x858c86);
+    gbs_ui_tick(machine.scale_observed_ms+180000);assert_scale_percentage("100%",TEST_OK);
+    gbs_ui_tick(machine.scale_observed_ms+300000);assert_scale_percentage("28%",TEST_OFFLINE);
     gbs_ui_tick(10000);
     machine.scale_connected=false;machine.scale_battery_known=false;
     for(unsigned i=0;i<3;++i) {
         char text[16],name[48];snprintf(text,sizeof(text),"%u%%",percentages[i]);
         machine.scale_battery_last_percent=percentages[i];gbs_ui_set_machine(&machine);
-        gbs_ui_show(GBS_PAGE_HOME);assert_scale_percentage(text,0x858c86);
+        gbs_ui_show(GBS_PAGE_HOME);assert_scale_percentage(text,TEST_OFFLINE);
         if(directory) {snprintf(name,sizeof(name),"scale-history-%u-home",percentages[i]);save_screen(directory,name);}
-        gbs_ui_show(GBS_PAGE_SCALE);assert_scale_percentage(text,0x858c86);
+        gbs_ui_show(GBS_PAGE_SCALE);assert_scale_percentage(text,TEST_OFFLINE);
         assert(find_text(lv_scr_act(),"未连接")&&find_text(lv_scr_act(),"上次电量")&&
                find_text(lv_scr_act(),"上次读取 2026-10-22 10:47 UTC"));
         if(directory) {snprintf(name,sizeof(name),"scale-history-%u-detail",percentages[i]);save_screen(directory,name);}
     }
     machine.scale_battery_last_percent=28;machine.scale_connected=true;
-    gbs_ui_set_machine(&machine);assert_scale_percentage("28%",0x858c86);
+    gbs_ui_set_machine(&machine);assert_scale_percentage("28%",TEST_OFFLINE);
     assert(find_text(lv_scr_act(),"已连接")&&find_text(lv_scr_act(),"上次电量"));
     if(directory)save_screen(directory,"scale-online-history-detail");
     machine.scale_battery_known=true;machine.scale_battery_percent=78;machine.scale_stale=true;
-    gbs_ui_set_machine(&machine);gbs_ui_tick(80000);assert_scale_percentage("28%",0x858c86);
+    gbs_ui_set_machine(&machine);gbs_ui_tick(80000);assert_scale_percentage("28%",TEST_OFFLINE);
     assert(find_text(lv_scr_act(),"状态已过期")&&!find_text(lv_scr_act(),"78%"));
     if(directory)save_screen(directory,"scale-stale-history-detail");
     gbs_ui_init(submit,NULL);scene(1);
@@ -998,20 +1010,20 @@ static void amoled_scale_history_test(const char *directory)
     machine.scale_stale=true;machine.scale_observed_ms=0;
     machine.scale_battery_last_known=true;machine.scale_battery_last_percent=28;
     machine.scale_battery_last_observed_unix=1792666020;
-    gbs_ui_set_machine(&machine);gbs_ui_show(GBS_PAGE_HOME);assert_scale_percentage("28%",0x858c86);
+    gbs_ui_set_machine(&machine);gbs_ui_show(GBS_PAGE_HOME);assert_scale_percentage("28%",TEST_OFFLINE);
     assert_idle_refresh();if(directory)save_screen(directory,"scale-coldboot-history-home");
     unsigned before=requests;click("36g");assert(pending&&requests==before+1&&requested==36);
     gbs_ui_control_result(command_id,GBS_UI_CONTROL_UNKNOWN);pending=false;
-    gbs_ui_show(GBS_PAGE_SCALE);assert_scale_percentage("28%",0x858c86);
+    gbs_ui_show(GBS_PAGE_SCALE);assert_scale_percentage("28%",TEST_OFFLINE);
     assert(find_text(lv_scr_act(),"状态未知")&&find_text(lv_scr_act(),"上次电量"));
     assert_idle_refresh();if(directory)save_screen(directory,"scale-coldboot-history-detail");
     machine.scale_battery_last_percent=41;machine.scale_battery_last_observed_unix=time(NULL)-180;
-    gbs_ui_set_machine(&machine);gbs_ui_show(GBS_PAGE_HOME);assert_scale_percentage("41%",0xa6edc4);
+    gbs_ui_set_machine(&machine);gbs_ui_show(GBS_PAGE_HOME);assert_scale_percentage("41%",TEST_OK);
     if(directory)save_screen(directory,"scale-recent-battery-disconnected");
     machine.scale_battery_last_percent=15;gbs_ui_set_machine(&machine);assert_scale_percentage("15%",0xffc179);
     machine.scale_battery_last_percent=41;machine.scale_battery_last_observed_unix=time(NULL)-3600;
-    gbs_ui_set_machine(&machine);assert_scale_percentage("41%",0x858c86);
-    machine.scale_battery_last_observed_unix=time(NULL)+60;gbs_ui_set_machine(&machine);assert_scale_percentage("41%",0x858c86);
+    gbs_ui_set_machine(&machine);assert_scale_percentage("41%",TEST_OFFLINE);
+    machine.scale_battery_last_observed_unix=time(NULL)+60;gbs_ui_set_machine(&machine);assert_scale_percentage("41%",TEST_OFFLINE);
     machine.scale_battery_last_percent=28;gbs_ui_set_machine(&machine);gbs_ui_show(GBS_PAGE_SCALE);
 
     machine.scale_battery_last_observed_unix=0;gbs_ui_set_machine(&machine);paint();
@@ -1042,7 +1054,7 @@ static void assert_amoled_ble_color(uint32_t color)
 }
 static void amoled_top_status_clock_test(void)
 {
-    const uint32_t green=0xa6edc4,gray=0x858c86;
+    const uint32_t green=TEST_OK,gray=TEST_OFFLINE;
     gbs_ui_init(submit,NULL);scene(1);paint();
     uint32_t header[WIDTH*78];memcpy(header,pixels,sizeof(header));
     // Reproduce a bridge poll arriving before the independent 250 ms UI tick.
@@ -1072,22 +1084,22 @@ static void amoled_top_status_test(void)
 {
     unsigned controls=requests,reads=data_requests;
     gbs_ui_init(submit,NULL);scene(1);
-    assert_amoled_ble_color(0xa6edc4);
+    assert_amoled_ble_color(TEST_OK);
     machine.ble.control_ready=false;gbs_ui_set_machine(&machine);
     assert_amoled_ble_color(0xffc179);
     machine.ble.connected=false;machine.ble.cached_fresh=true;strcpy(machine.ble.status,"disconnected");
-    gbs_ui_set_machine(&machine);assert_amoled_ble_color(0x858c86);
+    gbs_ui_set_machine(&machine);assert_amoled_ble_color(TEST_OFFLINE);
     machine.ble.connected=machine.ble.control_ready=true;strcpy(machine.ble.status,"ready");
-    gbs_ui_set_machine(&machine);gbs_ui_tick(24999);assert_amoled_ble_color(0xa6edc4);
-    gbs_ui_tick(25000);assert_amoled_ble_color(0x858c86);
+    gbs_ui_set_machine(&machine);gbs_ui_tick(24999);assert_amoled_ble_color(TEST_OK);
+    gbs_ui_tick(25000);assert_amoled_ble_color(TEST_OFFLINE);
     scene(1);bridge.pairing=true;gbs_ui_set_bridge(&bridge);
     assert_amoled_image_color(36,23,0xf08f83);
-    assert_amoled_image_color(322,23,0xa6edc4);
+    assert_amoled_image_color(322,23,TEST_OK);
     scene(1);bridge.cloud=false;gbs_ui_set_bridge(&bridge);
     assert_amoled_image_color(180,23,0xffc179);
     bridge.wifi=false;gbs_ui_set_bridge(&bridge);
-    assert_amoled_image_color(180,23,0x858c86);
-    assert_amoled_image_color(396,23,0xc0c8bd);
+    assert_amoled_image_color(180,23,TEST_OFFLINE);
+    assert_amoled_image_color(396,23,TEST_MUTED);
     assert(requests==controls&&data_requests==reads);
     puts("AMOLED top status: BLE evidence, readiness, cached disconnect, 15 s expiry, pairing, cloud and independent battery colors passed");
 }
@@ -1318,7 +1330,7 @@ static void amoled_wake_readiness_test(const char *directory)
     lv_obj_t *title=find_text(lv_scr_act(),"联动已就绪");
     lv_obj_t *detail=find_text_containing(lv_scr_act(),"时间已校准");
     assert(title&&detail&&find_text(lv_scr_act(),"蒸汽预热"));
-    assert(lv_obj_get_style_text_color(title,0).full==lv_color_hex(0xa6edc4).full);
+    assert(lv_obj_get_style_text_color(title,0).full==lv_color_hex(TEST_OK).full);
     lv_area_t bounds;lv_obj_get_coords(detail,&bounds);
     assert(bounds.y2<281&&bounds.x2<307);
     visible_labels(lv_scr_act());
@@ -1426,7 +1438,7 @@ static void amoled_self_test(const char *directory)
     if(directory) save_screen(directory,"amoled-manual-accepted");
     gbs_ui_show(GBS_PAGE_LINK); paint();
     assert(find_text(lv_scr_act(),"已设定")&&find_text(lv_scr_act(),"设定已完成"));
-    assert(lv_obj_get_style_text_color(find_text(lv_scr_act(),"已设定"),0).full==lv_color_hex(0xa6edc4).full);
+    assert(lv_obj_get_style_text_color(find_text(lv_scr_act(),"已设定"),0).full==lv_color_hex(TEST_OK).full);
     if(directory) save_screen(directory,"amoled-manual-detail");
     gbs_ui_show(GBS_PAGE_HOME);
     click("40g");
@@ -1478,7 +1490,7 @@ static void amoled_self_test(const char *directory)
     if(directory) save_screen(directory,"amoled-recipe-accepted");
     gbs_ui_show(GBS_PAGE_LINK); paint();
     assert(find_text(lv_scr_act(),"已同步")&&find_text(lv_scr_act(),"配方设定已完成"));
-    assert(lv_obj_get_style_text_color(find_text(lv_scr_act(),"已同步"),0).full==lv_color_hex(0xa6edc4).full);
+    assert(lv_obj_get_style_text_color(find_text(lv_scr_act(),"已同步"),0).full==lv_color_hex(TEST_OK).full);
     if(directory) save_screen(directory,"amoled-recipe-detail");
     gbs_ui_show(GBS_PAGE_HOME);
     strcpy(bridge.recipe_phase,"unconfirmed"); gbs_ui_set_bridge(&bridge); paint();
@@ -1745,7 +1757,11 @@ static void approved_frame(const char *directory,const char *name,int64_t now)
     gbs_device_status_t device={.valid=true,.battery_present_known=true,.battery_present=true,
         .battery_percent_known=true,.battery_percent=84,.charging_known=true,.observed_ms=now};
     gbs_ui_set_device(&device);
-    gbs_ui_tick(now); paint(); visible_labels(lv_scr_act());
+    gbs_ui_tick(now);
+#ifdef HUB_MOSAICO
+    gbs_scene_step(lv_tick_get()+5000);
+#endif
+    paint(); visible_labels(lv_scr_act());
     unsigned index=0;
     while(index<sizeof(expected)/sizeof(*expected)&&strcmp(expected[index].name,name))++index;
     assert(index<sizeof(expected)/sizeof(*expected));
@@ -1754,6 +1770,64 @@ static void approved_frame(const char *directory,const char *name,int64_t now)
     if(expected[index].nodes)assert_amoled_nodes(expected[index].nodes);
     save_screen(directory,name);
 }
+
+#ifdef HUB_MOSAICO
+/* Exercise the real home, including an interrupted move and a tap mid-motion.
+ * Advancing the LVGL clock is independent of synthetic recipe deadlines. */
+static void trajectory_test(void)
+{
+    unsigned controls=requests,reads=data_requests;
+    approved_reset();
+    paint();
+    lv_obj_t *view=lv_obj_get_child(lv_scr_act(),-1);
+    assert(lv_obj_check_type(view,&lv_img_class));
+    approved_job();
+    unsigned frames=0;
+    for(unsigned t=0;t<490;t+=10) {
+        lv_tick_inc(10);
+        if(gbs_scene_step(lv_tick_get())) ++frames;
+        lv_timer_handler();
+    }
+    assert(frames==15 && gbs_scene_active());
+    uint32_t previous=pixels[171*WIDTH+353];
+    approved_recipe("applying");
+    assert(lv_obj_get_child(lv_scr_act(),-1)==view);
+    assert(gbs_scene_step(lv_tick_get()));
+    paint();
+    assert(pixels[171*WIDTH+353]==previous);
+    for(unsigned t=0;t<3000;t+=10) {
+        lv_tick_inc(10);
+        gbs_scene_step(lv_tick_get());
+        lv_timer_handler();
+    }
+    assert(!gbs_scene_active());
+    approved_recipe("applied");
+    for(unsigned t=0;t<5100;t+=10) {
+        lv_tick_inc(10);
+        gbs_scene_step(lv_tick_get());
+        lv_timer_handler();
+    }
+    assert(!gbs_scene_active());
+    paint();
+    unsigned count=flush_count;
+    for(int i=0;i<40;++i) {
+        lv_tick_inc(10);
+        assert(!gbs_scene_step(lv_tick_get()));
+        lv_timer_handler();
+    }
+    assert(count==flush_count);
+    approved_result();
+    assert(gbs_scene_active());
+    tap(420,48);
+    assert(gbs_ui_page()==GBS_PAGE_SETTINGS && !gbs_scene_active());
+    lv_tick_inc(80);
+    assert(!gbs_scene_step(lv_tick_get()));
+    tap(48,48);
+    assert(gbs_ui_page()==GBS_PAGE_HOME);
+    assert(requests==controls && data_requests==reads);
+    puts("Mosaico motion: timed moves, interruption, idle, navigation and zero device calls passed");
+}
+#endif
 
 static void approved_review(const char *directory)
 {
@@ -1786,6 +1860,9 @@ static void approved_review(const char *directory)
     gbs_ui_show(GBS_PAGE_WEIGHT); tap(373,340); tap(373,340);
     assert(find_text(lv_scr_act(),"应用 32g")); approved_frame(directory,"13-editor",10000);
     assert(requests==controls&&data_requests==reads);
+#ifdef HUB_MOSAICO
+    trajectory_test();
+#endif
     puts("Approved AMOLED review: 13 synthetic 480 x 480 frames, no device requests");
 }
 #endif
@@ -1853,7 +1930,11 @@ int main(int argc,char **argv)
             gbs_ui_set_machine(&machine);
         }
 #endif
-        gbs_ui_tick(10000+now-scene_start); lv_timer_handler(); SDL_Delay(10);
+        gbs_ui_tick(10000+now-scene_start);
+#ifdef HUB_MOSAICO
+        if(gbs_scene_step(lv_tick_get())) lv_timer_ready(_lv_disp_get_refr_timer(NULL));
+#endif
+        lv_timer_handler(); SDL_Delay(10);
     }
 #ifdef __APPLE__
     void gbs_cocoa_input_stop(void);

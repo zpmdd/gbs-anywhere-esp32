@@ -4,6 +4,7 @@
 #include "gbs_smart_steam.h"
 #include "hub_onboarding.h"
 #ifdef HUB_MOSAICO
+#include "gbs_scene.h"
 #include "hub_touchscreen.h"
 #include "hub_grinder_standby.h"
 #include "hub_wifi.h"
@@ -53,7 +54,7 @@ static esp_lcd_touch_handle_t touch;
 static lv_disp_drv_t display;
 // Reserve DMA buffers before networking fragments internal RAM.
 static DMA_ATTR lv_color_t buffer1[WIDTH*ROWS];
-#ifndef HUB_AMOLED_216
+#if !defined(HUB_AMOLED_216) || defined(HUB_MOSAICO)
 static DMA_ATTR lv_color_t buffer2[WIDTH*ROWS];
 #endif
 static char *snapshot;
@@ -91,9 +92,59 @@ typedef struct {
     display_timing_t timing[PERF_COUNT];
     uint64_t flush_total_us;
     unsigned flush_count;
+#ifdef HUB_MOSAICO
+    unsigned frames,intervals,longest_us,over_45ms,draw_max_us,transfer_errors;
+    uint64_t motion_us;
+#endif
 } display_performance_t;
 static display_performance_t performance;
 static portMUX_TYPE performance_lock=portMUX_INITIALIZER_UNLOCKED;
+
+#ifdef HUB_MOSAICO
+/* Timestamp the last DMA completion, not the first tile submission.
+ * Skip programmed holds and transitions between independent animations. */
+static atomic_uint pending_motion,completed_motion_us;
+static bool drawing_motion,segment_start;
+static esp_timer_handle_t frame_timer;
+static StaticSemaphore_t frame_signal_storage;
+static SemaphoreHandle_t frame_signal;
+static void frame_due(void *arg) { xSemaphoreGive((SemaphoreHandle_t)arg); }
+
+/* A 10 ms RTOS tick otherwise adds a full tick when a frame finishes just
+ * before the 33.3 ms deadline. Keep the normal input cadence between frames.
+ * Do not consume the task notifications used by the physical wake button. */
+static void pace_motion(int64_t loop_ms)
+{
+    int64_t wait=(loop_ms+gbs_scene_wait_ms())*1000-esp_timer_get_time();
+    if(wait<=0 && drawing_motion) { taskYIELD(); return; }
+    if(frame_timer && wait>0 && wait<=11000) {
+        xSemaphoreTake(frame_signal,0);
+        if(esp_timer_start_once(frame_timer,(uint64_t)wait)==ESP_OK) {
+            xSemaphoreTake(frame_signal,pdMS_TO_TICKS(20));
+            return;
+        }
+    }
+    vTaskDelay(1);
+}
+
+static void motion_stats(void)
+{
+    static uint32_t last;
+    unsigned done=atomic_exchange(&completed_motion_us,0);
+    if(!done) return;
+    portENTER_CRITICAL(&performance_lock);
+    ++performance.frames;
+    if(last && !segment_start) {
+        unsigned delta=done-last;
+        ++performance.intervals;
+        performance.motion_us+=delta;
+        if(delta>performance.longest_us) performance.longest_us=delta;
+        if(delta>45000) ++performance.over_45ms;
+    }
+    portEXIT_CRITICAL(&performance_lock);
+    last=done;
+}
+#endif
 
 static void record_performance(unsigned kind,int64_t elapsed_us)
 {
@@ -123,7 +174,7 @@ bool gbs_display_diagnostics_json(char *buffer,size_t size)
     display_performance_t perf;
     portENTER_CRITICAL(&performance_lock); perf=performance; portEXIT_CRITICAL(&performance_lock);
 #ifdef HUB_AMOLED_216
-    char board[1152]="";
+    char board[1280]="";
     gbs_audio_diagnostics_t audio=gbs_board_amoled216_audio_diagnostics();
     float xyz[3]={0};
     bool imu_valid=gbs_board_amoled216_acceleration(xyz);
@@ -147,7 +198,8 @@ bool gbs_display_diagnostics_json(char *buffer,size_t size)
         "\"batteryDesignMah\":%u,\"gaugeOperation\":%u,\"batteryProfileReady\":%s,"
         "\"batteryProfileAttempts\":%u,\"wakeCauses\":%lu,\"followGrinder\":%s,\"grinderStandby\":%s,"
         "\"panelOff\":%s,\"brightnessPercent\":%u,\"wifiModemSleep\":%s,"
-        "\"rotationAuto\":%s,\"rotationUsbSide\":\"%s\",\"panelWakeRestores\":%u",
+        "\"rotationAuto\":%s,\"rotationUsbSide\":\"%s\",\"panelWakeRestores\":%u,"
+        "\"motion\":{\"frames\":%u,\"intervals\":%u,\"us\":%" PRIu64 ",\"maxUs\":%u,\"over45ms\":%u,\"drawMaxUs\":%u,\"errors\":%u}",
         pmu.gauge_valid?"true":"false",pmu.voltage_mv,pmu.current_ma,pmu.average_current_ma,
         pmu.remaining_mah,pmu.full_mah,pmu.design_mah,pmu.operation,
         pmu.profile_ready?"true":"false",pmu.profile_attempts,
@@ -155,7 +207,8 @@ bool gbs_display_diagnostics_json(char *buffer,size_t size)
         hub_grinder_standby_active()?"true":"false",gbs_board_mosaico_panel_is_off()?"true":"false",
         atomic_load(&actual_brightness),hub_wifi_modem_sleep()?"true":"false",
         atomic_load(&automatic_rotation)?"true":"false",usb_sides[atomic_load(&physical_orientation)],
-        atomic_load(&panel_wake_restores));
+        atomic_load(&panel_wake_restores),
+        perf.frames,perf.intervals,perf.motion_us,perf.longest_us,perf.over_45ms,perf.draw_max_us,perf.transfer_errors);
     if(extra<0 || (size_t)extra>=sizeof(board)-(size_t)board_count) return false;
 #endif
 #else
@@ -178,7 +231,14 @@ bool gbs_display_diagnostics_json(char *buffer,size_t size)
 
 static bool flushed(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *context)
 {
-    (void)io; (void)event; (void)context; lv_disp_flush_ready(&display); return false;
+    (void)io; (void)event; (void)context;
+#ifdef HUB_MOSAICO
+    if(atomic_load(&pending_motion)) {
+        atomic_store(&completed_motion_us,(unsigned)esp_timer_get_time());
+        atomic_store(&pending_motion,0);
+    }
+#endif
+    lv_disp_flush_ready(&display); return false;
 }
 
 static void flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *colors)
@@ -192,8 +252,20 @@ static void flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *colo
     size_t count=(area->x2-area->x1+1)*(area->y2-area->y1+1);
     for(size_t i=0;i<count;++i) colors[i].full=(colors[i].full>>8)|(colors[i].full<<8);
 #endif
+#ifdef HUB_MOSAICO
+    if(drawing_motion && lv_disp_flush_is_last(driver)) atomic_store(&pending_motion,1);
+#endif
     esp_err_t err=esp_lcd_panel_draw_bitmap(panel,area->x1,area->y1,area->x2+1,area->y2+1,colors);
-    if(err!=ESP_OK) { ESP_LOGW(TAG,"LCD transfer failed: %s",esp_err_to_name(err)); lv_disp_flush_ready(driver); }
+    if(err!=ESP_OK) {
+#ifdef HUB_MOSAICO
+        atomic_store(&pending_motion,0);
+        portENTER_CRITICAL(&performance_lock);
+        ++performance.transfer_errors;
+        portEXIT_CRITICAL(&performance_lock);
+#endif
+        ESP_LOGW(TAG,"LCD transfer failed: %s",esp_err_to_name(err));
+        lv_disp_flush_ready(driver);
+    }
 #ifdef HUB_LCD4B
     // RGB draw_bitmap copies this tile into the PSRAM framebuffer synchronously.
     else lv_disp_flush_ready(driver);
@@ -383,7 +455,7 @@ static void task(void *unused)
     (void)unused;
     lv_init();
     static lv_disp_draw_buf_t draw;
-#ifdef HUB_AMOLED_216
+#if defined(HUB_AMOLED_216) && !defined(HUB_MOSAICO)
     lv_disp_draw_buf_init(&draw,buffer1,NULL,WIDTH*ROWS);
 #else
     lv_disp_draw_buf_init(&draw,buffer1,buffer2,WIDTH*ROWS);
@@ -417,6 +489,9 @@ static void task(void *unused)
     }
     gbs_ui_set_preferences(brightness,dim!=0);
 #ifdef HUB_MOSAICO
+    frame_signal=xSemaphoreCreateBinaryStatic(&frame_signal_storage);
+    const esp_timer_create_args_t args={.callback=frame_due,.arg=frame_signal,.name="scene"};
+    if(esp_timer_create(&args,&frame_timer)!=ESP_OK) frame_timer=NULL;
     gbs_ui_set_grinder_follow(hub_grinder_follow_enabled());
     bool ai_interrupt=gbs_board_mosaico_enable_ai_wake();
     bool offline_settings=false;
@@ -434,6 +509,7 @@ static void task(void *unused)
     for(;;) {
         int64_t now=esp_timer_get_time()/1000;
 #ifdef HUB_MOSAICO
+        motion_stats();
         bool standby=hub_grinder_standby_active();
         if (!standby || gbs_ui_page()==GBS_PAGE_HOME || now-last_input>=120000) offline_settings=false;
         if (standby && !offline_settings) {
@@ -538,6 +614,22 @@ static void task(void *unused)
             model_us+=esp_timer_get_time()-started;
             record_performance(PERF_MODEL,model_us);
         }
+#ifdef HUB_MOSAICO
+        drawing_motion=false;
+        if(gbs_scene_active() && !manual_sleep && !atomic_load(&pending_motion)) {
+            motion_stats();
+            int64_t before=esp_timer_get_time();
+            if(gbs_scene_step(lv_tick_get())) {
+                unsigned cost=(unsigned)(esp_timer_get_time()-before);
+                portENTER_CRITICAL(&performance_lock);
+                if(cost>performance.draw_max_us) performance.draw_max_us=cost;
+                portEXIT_CRITICAL(&performance_lock);
+                segment_start=gbs_scene_segment_start();
+                drawing_motion=true;
+                lv_timer_ready(_lv_disp_get_refr_timer(NULL));
+            }
+        }
+#endif
         int64_t lvgl_started=esp_timer_get_time();
         lv_timer_handler();
         record_performance(PERF_LVGL,esp_timer_get_time()-lvgl_started);
@@ -565,6 +657,9 @@ static void task(void *unused)
             ledc_update_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_0); backlight=level;
 #endif
         }
+#ifdef HUB_MOSAICO
+        if(gbs_scene_active() && !manual_sleep) { pace_motion(previous); continue; }
+#endif
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
@@ -619,7 +714,14 @@ esp_err_t gbs_display_start(gbs_display_state_fn state,gbs_display_mode_fn mode)
     frame=heap_caps_calloc(1,GBS_DISPLAY_FRAME_BYTES,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     frame_mutex=xSemaphoreCreateMutex();
     if(!snapshot||!frame||!frame_mutex) { ESP_LOGE(TAG,"Display buffers unavailable"); ret=ESP_ERR_NO_MEM; goto failed; }
-    if(!xTaskCreateStatic(task,"gbs_display",sizeof(display_stack),NULL,2,display_stack,&display_task_storage)) {
+#ifdef HUB_MOSAICO
+    // Keep time-sensitive rendering away from the Wi-Fi/Bluetooth core.
+    TaskHandle_t display_task=xTaskCreateStaticPinnedToCore(task,"gbs_display",sizeof(display_stack),
+        NULL,3,display_stack,&display_task_storage,1);
+#else
+    TaskHandle_t display_task=xTaskCreateStatic(task,"gbs_display",sizeof(display_stack),NULL,2,display_stack,&display_task_storage);
+#endif
+    if(!display_task) {
         ESP_LOGE(TAG,"Display task stack unavailable; internal largest=%u",(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
         ret=ESP_ERR_NO_MEM; goto failed;
     }

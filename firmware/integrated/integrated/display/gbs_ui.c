@@ -1,4 +1,7 @@
 #include "gbs_ui.h"
+#ifdef HUB_MOSAICO
+#include "gbs_scene.h"
+#endif
 #include "icons/gbs_icons.h"
 #include <math.h>
 #include <stdio.h>
@@ -65,8 +68,13 @@ LV_FONT_DECLARE(gbs_amoled_number_24);
 // RGB565-friendly values preserve the neutral charcoal and warm ivory on the LCD.
 #ifdef HUB_AMOLED_216
 enum { DEFAULT_BRIGHTNESS = 60, DEFAULT_DIM = false };
+#ifdef HUB_MOSAICO
+enum { BG = 0x081222, SURFACE = 0x1e304a, LINE = 0x3b4e69, TEXT = 0xf6f9ff, MUTED = 0xbad1ed,
+       GOLD = 0x90c0ff, GREEN = 0x90c0ff, WARN = 0xffc179, RED = 0xe99d8b };
+#else
 enum { BG = 0x101410, SURFACE = 0x202820, LINE = 0x30382e, TEXT = 0xf4f0e4, MUTED = 0xc0c8bd,
        GOLD = 0xe3bb83, GREEN = 0xa6edc4, WARN = 0xffc179, RED = 0xe99d8b };
+#endif
 #else
 enum { DEFAULT_BRIGHTNESS = 75, DEFAULT_DIM = true };
 enum { BG = 0x101610, SURFACE = 0x202420, LINE = 0x343734, TEXT = 0xf4f0e4, MUTED = 0xbabdb6,
@@ -1145,6 +1153,9 @@ static void render_content(void)
     memset(ui.preset_units,0,sizeof(ui.preset_units));
 #ifdef HUB_AMOLED_216
     am_top=false;
+#ifdef HUB_MOSAICO
+    gbs_scene_close();
+#endif
 #endif
     memset(ui.choices,0,sizeof(ui.choices));
     memset(ui.mode_radio, 0, sizeof(ui.mode_radio));
@@ -1833,6 +1844,10 @@ void gbs_ui_set_bridge(const gbs_ui_bridge_t *s)
         else if(ui.control==GBS_UI_CONTROL_FAILED) queue_tone(GBS_TONE_FAILURE);
 #endif
     }
+#ifdef HUB_MOSAICO
+    // Keep the native home objects and the in-flight camera pose across updates.
+    if(ui.page==GBS_PAGE_HOME && ui.native_layout) { refresh(); return; }
+#endif
     if ((old_stage != gbs_ui_stage(s) || recipe_changed) && (ui.page == GBS_PAGE_HOME || ui.page == GBS_PAGE_LINK || ui.page == GBS_PAGE_TASK)) render();
     else refresh();
 }
@@ -1850,6 +1865,9 @@ void gbs_ui_set_machine(const gbs_ui_machine_t *s)
         ui.edit_revision = s->revision;
         ui.edit_snapshot = *s;
     }
+#ifdef HUB_MOSAICO
+    if(ui.page==GBS_PAGE_HOME && ui.native_layout) { refresh(); return; }
+#endif
     bool choices_changed=parameter()&&choice_label(parameter()->action,0)&&old!=current_value();
     if ((indicator_changed && ui.page == GBS_PAGE_HOME) || (steam_changed && ui.page == GBS_PAGE_STEAM)||choices_changed ||
         (policy_changed&&(ui.page==GBS_PAGE_SMART_STEAM||ui.page==GBS_PAGE_SETTINGS))) render(); else refresh();

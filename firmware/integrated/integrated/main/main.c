@@ -185,7 +185,8 @@ static struct {
     char grind[37], brew[37];
     int64_t due_us, expires_us;
     esp_err_t error;
-    unsigned elapsed_ms;
+    unsigned elapsed_ms, attempts;
+    gbs_export_info_t io;
     bool checking;
     gbs_spacing_t spacing;
 } adjustment;
@@ -212,6 +213,8 @@ static void adjustment_observe(void)
         adjustment.spacing = (gbs_spacing_t){0};
         adjustment.error = ESP_OK;
         adjustment.elapsed_ms = 0;
+        adjustment.attempts = 0;
+        adjustment.io = (gbs_export_info_t){0};
         adjustment.due_us = now + 1200000;
         adjustment.expires_us = now + 18000000;
         adjustment.checking = true;
@@ -238,14 +241,26 @@ static void adjustment_tick(bool polled)
         .duration_ms = last_receipt.duration_ms, .mass_mg = last_receipt.mass_mg
     };
     gbs_spacing_t spacing = {0};
+    gbs_export_info_t io = {0};
     int64_t start = esp_timer_get_time();
-    esp_err_t err = gbs_grinder_spacing(&cup, &spacing);
+    esp_err_t err = gbs_grinder_spacing(&cup, adjustment.expires_us, &spacing, &io);
     int64_t end = esp_timer_get_time();
     hub_grinder_end_recipe_probe();
     // NOT_FINISHED means the shared transport was busy before any request.
     if (err == ESP_ERR_NOT_FINISHED) return;
+    adjustment.io = io;
+    ++adjustment.attempts;
+    unsigned elapsed = (unsigned)((end - start) / 1000);
+    adjustment.elapsed_ms += elapsed;
+    ESP_LOGI(TAG, "adjustment attempt=%u stage=%s login_ms=%u bytes=%u elapsed_ms=%u result=%s",
+             adjustment.attempts, io.stage, io.login_ms, io.bytes, elapsed, esp_err_to_name(err));
+    // Retry a timeout only after yielding to the next healthy job poll. Never
+    // restart the cup window or retry a rejected / mismatched snapshot.
+    if (err == ESP_ERR_TIMEOUT && adjustment.attempts == 1 && adjustment.expires_us - end >= 6000000) {
+        adjustment.due_us = end + 250000;
+        return;
+    }
     adjustment.checking = false;
-    adjustment.elapsed_ms = (unsigned)((end - start) / 1000);
     adjustment.error = end < adjustment.expires_us ? err : ESP_ERR_TIMEOUT;
     if (adjustment.error == ESP_OK) adjustment.spacing = spacing;
 }
@@ -260,6 +275,12 @@ static void adjustment_json(cJSON *parent)
     cJSON_AddStringToObject(j, "state", adjustment.checking ? "checking" :
         adjustment.spacing.grind_um10 ? "confirmed" : "unknown");
     cJSON_AddNumberToObject(j, "elapsed_ms", adjustment.elapsed_ms);
+    cJSON_AddNumberToObject(j, "attempts", adjustment.attempts);
+    if (adjustment.io.stage) {
+        cJSON_AddStringToObject(j, "stage", adjustment.io.stage);
+        cJSON_AddNumberToObject(j, "login_ms", adjustment.io.login_ms);
+        cJSON_AddNumberToObject(j, "download_bytes", adjustment.io.bytes);
+    }
     if (adjustment.error != ESP_OK) cJSON_AddStringToObject(j, "error", esp_err_to_name(adjustment.error));
     if (adjustment.spacing.grind_um10) {
         cJSON_AddNumberToObject(j, "grind_um10", adjustment.spacing.grind_um10);

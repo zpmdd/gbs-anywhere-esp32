@@ -362,6 +362,7 @@ typedef struct {
     uint8_t *data;
     size_t size, capacity, limit;
     int64_t deadline_us;
+    bool snapshot;
     char cookie[96];
     esp_err_t error;
     bool close_connection;
@@ -401,6 +402,12 @@ static esp_err_t log_io_budget(esp_http_client_handle_t client, const log_respon
 {
     int remaining = (int)((r->deadline_us - esp_timer_get_time()) / 1000);
     if (remaining <= 0 || hub_command_interactive_pending()) return ESP_ERR_TIMEOUT;
+    if (r->snapshot) {
+        // Allow connection setup and time to the first byte. Once streaming,
+        // release the shared transport sooner if the transfer stalls.
+        int stall_ms = r->size ? 3000 : 6000;
+        if (remaining > stall_ms) remaining = stall_ms;
+    }
     return esp_http_client_set_timeout_ms(client, remaining);
 }
 
@@ -433,7 +440,8 @@ static esp_err_t log_request(esp_http_client_handle_t *session, const char *path
     if (err == ESP_OK) err = log_io_budget(client, r);
     if (err == ESP_OK) {
         int64_t content_length = esp_http_client_fetch_headers(client);
-        if (content_length < 0 || content_length > r->limit) err = ESP_ERR_INVALID_SIZE;
+        if (r->snapshot && content_length == -ESP_ERR_HTTP_EAGAIN) err = ESP_ERR_TIMEOUT;
+        else if (content_length < 0 || content_length > r->limit) err = ESP_ERR_INVALID_SIZE;
         else if (esp_http_client_get_status_code(client) != 200) err = ESP_ERR_INVALID_RESPONSE;
     }
     char chunk[1024];
@@ -444,6 +452,7 @@ static esp_err_t log_request(esp_http_client_handle_t *session, const char *path
         if (err != ESP_OK) break;
         if (r->error != ESP_OK) { err = r->error; break; }
         int count = esp_http_client_read(client, chunk, sizeof(chunk));
+        if (r->snapshot && count == -ESP_ERR_HTTP_EAGAIN) { err = ESP_ERR_TIMEOUT; break; }
         if (count < 0) { err = ESP_FAIL; break; }
         if (count > 0) err = append_log(r, chunk, (size_t)count);
         else {
@@ -459,11 +468,11 @@ static esp_err_t log_request(esp_http_client_handle_t *session, const char *path
 
 // The existing Owner login and transport are shared by both read-only exports.
 // A download never changes the Generic WiFi request, receipt or connection health.
-static esp_err_t owner_export(const char *path, size_t limit, uint8_t **data, unsigned *bytes, int64_t *start)
+static esp_err_t owner_export(const char *path, size_t limit, uint8_t **data,
+                              int64_t expires_us, gbs_export_info_t *info)
 {
-    *bytes = 0;
     *data = NULL;
-    *start = 0;
+    *info = (gbs_export_info_t){.stage = "prepare"};
     if (!gbs_pair_client_ready()) return ESP_ERR_INVALID_STATE;
     char password[65] = {0}; size_t length = sizeof(password);
     nvs_handle_t settings;
@@ -482,21 +491,30 @@ static esp_err_t owner_export(const char *path, size_t limit, uint8_t **data, un
         memset(body, 0, strlen(body)); free(body);
         return ESP_ERR_NOT_FINISHED; // No HTTP request started; allow the worker to yield and try admission again.
     }
-    *start = esp_timer_get_time();
-    log_response_t r = {.limit = 4096, .deadline_us = *start + 6000000};
+    info->start_us = esp_timer_get_time();
+    log_response_t r = {.limit = 4096, .deadline_us = info->start_us + 6000000, .snapshot = expires_us != 0};
+    if (r.snapshot && expires_us < r.deadline_us) r.deadline_us = expires_us;
     esp_http_client_handle_t session = NULL;
     if (err == ESP_OK) {
+        info->stage = "login";
         err = log_request(&session, "login", body, &r);
+        info->login_ms = (unsigned)((esp_timer_get_time() - info->start_us) / 1000);
         cJSON *reply = err == ESP_OK ? cJSON_Parse((char *)r.data) : NULL;
         if (err == ESP_OK && (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(reply, "success")) || !r.cookie[0]))
             err = ESP_ERR_INVALID_RESPONSE;
         cJSON_Delete(reply);
         if (r.data) memset(r.data, 0, r.size);
         r.size = 0; r.limit = limit;
-        if (err == ESP_OK) err = log_request(&session, path, NULL, &r);
+        if (err == ESP_OK) {
+            info->stage = "download";
+            // A full snapshot is much larger than the recipe ZIP. Allow a progressing
+            // transfer to use the remaining cup window, but bound each idle wait.
+            if (r.snapshot) r.deadline_us = expires_us;
+            err = log_request(&session, path, NULL, &r);
+        }
         if (session) { esp_http_client_close(session); esp_http_client_cleanup(session); }
         hub_cloud_background_io_end();
-        *bytes = (unsigned)r.size;
+        info->bytes = (unsigned)r.size;
         *data = r.data;
     }
     memset(body, 0, strlen(body)); free(body); memset(r.cookie, 0, sizeof(r.cookie));
@@ -506,27 +524,31 @@ static esp_err_t owner_export(const char *path, size_t limit, uint8_t **data, un
 esp_err_t gbs_grinder_recipe(const char *uuid, gbs_recipe_match_t *match, unsigned *bytes, unsigned *elapsed_ms)
 {
     uint8_t *data;
-    int64_t start;
+    gbs_export_info_t info;
     memset(match, 0, sizeof(*match));
-    esp_err_t err = owner_export("download_machine_logs", GBS_LOG_ZIP_LIMIT, &data, bytes, &start);
+    esp_err_t err = owner_export("download_machine_logs", GBS_LOG_ZIP_LIMIT, &data, 0, &info);
+    *bytes = info.bytes;
     if (err == ESP_OK && uuid && !gbs_recipe_log_match(data, *bytes, uuid, match)) err = ESP_ERR_INVALID_RESPONSE;
-    *elapsed_ms = start ? (unsigned)((esp_timer_get_time() - start) / 1000) : 0;
+    *elapsed_ms = info.start_us ? (unsigned)((esp_timer_get_time() - info.start_us) / 1000) : 0;
     free(data);
     return err;
 }
 
 #ifdef HUB_MOSAICO
-esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, gbs_spacing_t *out)
+esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, int64_t expires_us,
+                              gbs_spacing_t *out, gbs_export_info_t *info)
 {
     uint8_t *data;
-    unsigned bytes;
-    int64_t start;
-    esp_err_t err = owner_export("download_database", GBS_ADJUSTMENT_LIMIT, &data, &bytes, &start);
-    if (start && err == ESP_ERR_NOT_FINISHED) err = ESP_ERR_INVALID_RESPONSE;
-    if (err == ESP_OK && !gbs_adjustment_match(data, bytes, cup, out)) err = ESP_ERR_INVALID_RESPONSE;
+    esp_err_t err = owner_export("download_database", GBS_ADJUSTMENT_LIMIT, &data, expires_us, info);
+    if (info->start_us && err == ESP_ERR_NOT_FINISHED) err = ESP_ERR_INVALID_RESPONSE;
+    if (err == ESP_OK) {
+        info->stage = "verify";
+        if (!gbs_adjustment_match(data, info->bytes, cup, out)) err = ESP_ERR_INVALID_RESPONSE;
+        else info->stage = "complete";
+    }
     if (data) {
         volatile uint8_t *clear = data;
-        for (unsigned i = 0; i < bytes; ++i) clear[i] = 0;
+        for (unsigned i = 0; i < info->bytes; ++i) clear[i] = 0;
         free(data);
     }
     return err;

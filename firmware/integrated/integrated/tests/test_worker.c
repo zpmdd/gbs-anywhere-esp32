@@ -38,13 +38,20 @@ static const char *NEW_ID = "33333333-3333-4333-8333-333333333333";
 #ifdef HUB_MOSAICO
 static unsigned spacing_calls;
 static esp_err_t spacing_error;
-esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, gbs_spacing_t *out)
+static int64_t spacing_delay_us;
+esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, int64_t expires_us,
+                              gbs_spacing_t *out, gbs_export_info_t *info)
 {
     assert(!have_job && !pending && durable_ledger.successes == 1 && done_calls == 1);
     assert(atomic_load(&admission) == 3 && !strcmp(cup->grind_uuid, last_job_uuid));
     assert(!strcmp(cup->brew_uuid, last_receipt.brew_uuid));
     assert(cup->duration_ms == 33052 && cup->mass_mg == 29800);
+    assert(expires_us == adjustment.expires_us && clock_us < expires_us);
     ++spacing_calls;
+    if (spacing_error == ESP_ERR_NOT_FINISHED) return spacing_error;
+    *info = (gbs_export_info_t){.stage = spacing_error ? "download" : "complete",
+                               .start_us = clock_us, .bytes = 282624, .login_ms = 850};
+    clock_us += spacing_delay_us;
     *out = (gbs_spacing_t){1320,1336};
     return spacing_error;
 }
@@ -133,7 +140,7 @@ static void reset(void)
     memset(&answer, 0, sizeof(answer)); event_uuid[0]=0;
 #ifdef HUB_MOSAICO
     memset(&adjustment,0,sizeof(adjustment));
-    spacing_calls=0; spacing_error=ESP_OK;
+    spacing_calls=0; spacing_error=ESP_OK; spacing_delay_us=0;
 #endif
     memset(&last_receipt,0,sizeof(last_receipt)); job_accepts=0; job_last_accept_ms=result_observed_ms=0;
     receipt_staged=receipt_stored=fail_receipt=false; reply_type=reply_grind=NULL; done_latency_us=0;
@@ -478,7 +485,8 @@ static void spacing_readback(void)
         }
         spacing_error=ESP_ERR_NOT_FINISHED; adjustment_tick(true);
         assert(spacing_calls==1 && adjustment.checking && !hub_grinder_busy());
-        spacing_error=scenario==1 ? ESP_ERR_TIMEOUT : ESP_OK;
+        spacing_error=scenario==1 ? ESP_ERR_INVALID_RESPONSE : ESP_OK;
+        spacing_delay_us=7800000;
         adjustment_tick(true); adjustment_observe(); adjustment_tick(true);
         assert(spacing_calls==2 && !adjustment.checking && !hub_grinder_busy());
         assert(done_calls==1 && ledger.successes==1 && !strcmp(ledger.last_outcome,"success"));
@@ -487,6 +495,10 @@ static void spacing_readback(void)
         cJSON *a=cJSON_GetObjectItem(j,"adjustment");
         assert(a && !strcmp(cJSON_GetObjectItem(a,"state")->valuestring,scenario?"unknown":"confirmed"));
         assert(!strcmp(cJSON_GetObjectItem(a,"grind_uuid")->valuestring,ID));
+        assert(cJSON_GetObjectItem(a,"attempts")->valueint==1);
+        assert(cJSON_GetObjectItem(a,"download_bytes")->valueint==282624);
+        assert(cJSON_GetObjectItem(a,"login_ms")->valueint==850);
+        assert(cJSON_GetObjectItem(a,"elapsed_ms")->valueint==7800);
         if (scenario) assert(!cJSON_GetObjectItem(a,"grind_um10"));
         else assert(cJSON_GetObjectItem(a,"grind_um10")->valueint==1320 &&
                     cJSON_GetObjectItem(a,"recipe_um10")->valueint==1336);
@@ -504,6 +516,53 @@ static void spacing_readback(void)
     }
     puts("S31 readback: committed success, failure isolation, expiry, new cup and restart passed");
 }
+
+static void spacing_timeout(void)
+{
+    enum { RECOVERED, TWO_TIMEOUTS, TOO_LATE, NEW_JOB, LATE_SUCCESS };
+    for (int scenario=RECOVERED; scenario<=LATE_SUCCESS; ++scenario) {
+        reset(); listed_job=true; jobs_tick(); measured(); adjustment_observe();
+        unsigned saved=commits;
+        int64_t deadline=adjustment.expires_us;
+        clock_us+=2000000; jobs_tick();
+        spacing_error=ESP_ERR_TIMEOUT;
+        spacing_delay_us=scenario==TOO_LATE ? 11000000 : 6149000;
+        adjustment_tick(true);
+        assert(!hub_grinder_busy() && spacing_calls==1 && adjustment.attempts==1);
+        assert(!adjustment.spacing.grind_um10 && adjustment.expires_us==deadline);
+        if (scenario==TOO_LATE) {
+            assert(!adjustment.checking && adjustment.error==ESP_ERR_TIMEOUT);
+        } else {
+            assert(adjustment.checking);
+            adjustment_tick(true); // No immediate retry in the same turn.
+            clock_us+=2000000; adjustment_tick(false);
+            assert(spacing_calls==1);
+            const char *previous=ID;
+            if (scenario==NEW_JOB) { ID=NEW_ID; listed_job=true; }
+            jobs_tick(); adjustment_observe();
+            if (scenario==NEW_JOB) {
+                adjustment_tick(true);
+                assert(have_job && !adjustment.checking && spacing_calls==1 && done_calls==1);
+                ID=previous;
+                continue;
+            }
+            idle_background_defer=true; adjustment_tick(true); idle_background_defer=false;
+            assert(spacing_calls==1 && adjustment.checking);
+            spacing_error=scenario==TWO_TIMEOUTS ? ESP_ERR_TIMEOUT : ESP_OK;
+            spacing_delay_us=scenario==LATE_SUCCESS ? deadline-clock_us : 1000000;
+            adjustment_tick(true);
+            assert(spacing_calls==2 && adjustment.attempts==2 && !hub_grinder_busy());
+            assert((adjustment.error==ESP_OK)==(scenario==RECOVERED));
+            assert(adjustment.spacing.grind_um10==(scenario==RECOVERED ? 1320 : 0));
+        }
+        unsigned calls=spacing_calls;
+        clock_us+=1000000; jobs_tick(); adjustment_observe(); adjustment_tick(true);
+        assert(!adjustment.checking && spacing_calls==calls && adjustment.expires_us==deadline);
+        assert(saved==commits && done_calls==1 && ledger.successes==1 && !strcmp(ledger.last_outcome,"success"));
+        assert(!memcmp(&durable_ledger,&ledger,sizeof(ledger)));
+    }
+    puts("S31 read-only timeout: recovery, retry bound, hard deadline, new job and no replay passed");
+}
 #endif
 
 int main(void)
@@ -512,6 +571,7 @@ int main(void)
 #ifdef HUB_MOSAICO
     power_follow();
     spacing_readback();
+    spacing_timeout();
 #endif
     long_cup_feedback();
     idle_coffee_scheduling();

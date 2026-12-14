@@ -2,6 +2,7 @@
  * action, freshness decision, flow node and selected or pending preset. */
 LV_FONT_DECLARE(gbs_spacing_16)
 LV_FONT_DECLARE(gbs_spacing_18)
+static lv_obj_t *spacing_line;
 
 static bool spacing_confirmed(void)
 {
@@ -35,6 +36,8 @@ static void night_header(void)
     am_measure[1]=amoled_text(scr,"g",111,190,18,&gbs_number_18,MUTED);
     am_measure[2]=amoled_text(scr,"",147,190,84,&gbs_number_34,TEXT);
     am_measure[3]=amoled_text(scr,"s",225,190,18,&gbs_number_18,MUTED);
+    spacing_line=amoled_text(scr,"",30,246,207,&gbs_spacing_16,MUTED);
+    refresh_hidden(spacing_line,true);
     am_separator=box(scr,136,164,1,26,LINE);
     ui.phase_icon=icon(scr,GBS_ICON_FLOW_CLOCK,30,203,24,MUTED);
     am_phase_question=amoled_text(scr,"?",30,223,27,&gbs_font_23_semibold,WARN);
@@ -126,7 +129,18 @@ static void night_glance(gbs_ui_stage_t stage,const char *title,const char *subt
         else if(spacing_confirmed()) {glyph=GBS_ICON_CHECK;accent=GREEN;}
         else {glyph=GBS_ICON_HELP_CIRCLE;accent=WARN;}
     }
-    refresh_font(ui.fields[F_GLANCE_CAPTION],received?&gbs_spacing_16:&gbs_font_16,0);
+    bool confirmed=received && !ui.bridge.adjustment_checking && spacing_confirmed();
+    refresh_hidden(spacing_line,!confirmed);
+    if(confirmed) {
+        char gaps[72];
+        snprintf(gaps,sizeof(gaps),"实磨 %.1f  →  目标 %.1f",ui.bridge.grind_um10/10.,ui.bridge.recipe_um10/10.);
+        if(night_width(gaps,&gbs_spacing_16,0)>207)
+            snprintf(gaps,sizeof(gaps),"%.1f → %.1f µm",ui.bridge.grind_um10/10.,ui.bridge.recipe_um10/10.);
+        refresh_label(spacing_line,gaps);
+    }
+    const lv_font_t *caption_font=confirmed?&gbs_spacing_18:received?&gbs_spacing_16:&gbs_font_16;
+    if(confirmed && night_width(caption,caption_font,0)>185) caption_font=&gbs_spacing_16;
+    refresh_font(ui.fields[F_GLANCE_CAPTION],caption_font,0);
     if(ready) {glyph=GBS_ICON_FLOW_WAIT_GRINDER;accent=MUTED;}
     refresh_hidden(am_phase_question,!question);
     refresh_hidden(ui.phase_icon,metric||question);
@@ -134,18 +148,18 @@ static void night_glance(gbs_ui_stage_t stage,const char *title,const char *subt
         icon_source(ui.phase_icon,glyph,24);
         refresh_color(ui.phase_icon,LV_STYLE_IMG_RECOLOR,lv_color_hex(accent),0);
     }
-    lv_obj_set_pos(ui.fields[F_GLANCE_CAPTION],metric?30:61,amoled_text_y(&gbs_font_16,metric?242:221));
+    lv_obj_set_pos(ui.fields[F_GLANCE_CAPTION],metric?30:61,amoled_text_y(caption_font,metric?242:221));
     set(F_GLANCE_CAPTION,caption);
     refresh_color(ui.fields[F_GLANCE_CAPTION],LV_STYLE_TEXT_COLOR,lv_color_hex(metric?MUTED:accent),0);
 
     gbs_scene_t scene=SCENE_WIDE;
-    if(received) scene=SCENE_RECEIPT;
-    else if(stage==GBS_UI_SENDING) scene=SCENE_SEND;
+    if(received) scene=confirmed?SCENE_CONFIRMED:ui.bridge.adjustment_checking?SCENE_CHECKING:SCENE_UNKNOWN;
+    else if(stage==GBS_UI_SENDING) scene=SCENE_WAIT;
     else if(stage==GBS_UI_WAIT && !manual && !closing) {
         const char *phase=ui.bridge.recipe_phase;
         if(recipe_active && (!strcmp(phase,"waiting") || !strcmp(phase,"reading"))) scene=SCENE_GRIND;
         else if(recipe_active && !strcmp(phase,"applying")) scene=SCENE_APPLY;
-        else if(!detail) scene=SCENE_BREW;
+        else if(!detail) scene=SCENE_WAIT;
     }
-    gbs_scene_select(scene);
+    gbs_scene_select(scene,confirmed?(int)ui.bridge.recipe_um10-ui.bridge.grind_um10:0);
 }

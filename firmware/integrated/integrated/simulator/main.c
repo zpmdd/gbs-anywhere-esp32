@@ -1772,8 +1772,19 @@ static void approved_frame(const char *directory,const char *name,int64_t now)
 }
 
 #ifdef HUB_MOSAICO
-/* Exercise the real home, including an interrupted move and a tap mid-motion.
- * Advancing the LVGL clock is independent of synthetic recipe deadlines. */
+/* Advance LVGL independently of the synthetic job deadline. */
+static unsigned run_motion(unsigned duration)
+{
+    unsigned frames=0;
+    for(unsigned t=0;t<duration;t+=10) {
+        lv_tick_inc(10);
+        if(gbs_scene_step(lv_tick_get())) ++frames;
+        lv_timer_handler();
+    }
+    paint();
+    return frames;
+}
+
 static void trajectory_test(void)
 {
     unsigned controls=requests,reads=data_requests;
@@ -1782,50 +1793,76 @@ static void trajectory_test(void)
     lv_obj_t *view=lv_obj_get_child(lv_scr_act(),-1);
     assert(lv_obj_check_type(view,&lv_img_class));
     approved_job();
-    unsigned frames=0;
-    for(unsigned t=0;t<490;t+=10) {
-        lv_tick_inc(10);
-        if(gbs_scene_step(lv_tick_get())) ++frames;
-        lv_timer_handler();
-    }
-    assert(frames==15 && gbs_scene_active());
+    assert(run_motion(490)==15 && gbs_scene_active());
     uint32_t previous=pixels[171*WIDTH+353];
     approved_recipe("applying");
     assert(lv_obj_get_child(lv_scr_act(),-1)==view);
-    assert(gbs_scene_step(lv_tick_get()));
+    assert(!gbs_scene_step(lv_tick_get())); // Early recipe cannot cut the grinder move.
     paint();
     assert(pixels[171*WIDTH+353]==previous);
-    for(unsigned t=0;t<3000;t+=10) {
-        lv_tick_inc(10);
-        gbs_scene_step(lv_tick_get());
-        lv_timer_handler();
-    }
-    assert(!gbs_scene_active());
+    assert(run_motion(3100)>60 && gbs_scene_active());
     approved_recipe("applied");
-    for(unsigned t=0;t<5100;t+=10) {
-        lv_tick_inc(10);
-        gbs_scene_step(lv_tick_get());
-        lv_timer_handler();
-    }
-    assert(!gbs_scene_active());
-    paint();
+    assert(find_text(lv_scr_act(),"等待本杯结果")); // Text is never held for the camera.
+    assert(run_motion(5200)>125 && gbs_scene_active());
+    unsigned breaths=run_motion(1000);
+    assert(breaths>=9 && breaths<=11);
+    previous=pixels[171*WIDTH+353];
+
+    // A direct receipt with no intervening "sending" is the usual fast path.
+    bridge.job=bridge.pending=bridge.recipe_current=false; bridge.job_id[0]=0;
+    bridge.successes=1; bridge.result_grams=19.4; bridge.result_seconds=62.515;
+    bridge.flow_result_valid=true; bridge.flow_result_grams=19.4; bridge.flow_result_seconds=62.515;
+    strcpy(bridge.phase,"ready"); strcpy(bridge.outcome,"success");
+    bridge.adjustment_checking=true;
+    gbs_ui_set_bridge(&bridge);
+    assert(gbs_scene_step(lv_tick_get())); paint();
+    assert(pixels[171*WIDTH+353]==previous);
+    assert(find_text(lv_scr_act(),"本杯已回传") && find_text(lv_scr_act(),"正在核对调磨"));
+    run_motion(240);
+    bridge.adjustment_checking=false;
+    bridge.grind_um10=1334; bridge.recipe_um10=2031;
+    gbs_ui_set_bridge(&bridge); paint();
+    assert(find_text(lv_scr_act(),"已调粗 69.7 µm") && find_text_containing(lv_scr_act(),"目标 203.1"));
+    assert(run_motion(4050)>110 && gbs_scene_active());
+    assert(run_motion(4400)>105 && !gbs_scene_active());
+    gbs_ui_set_bridge(&bridge); paint();
     unsigned count=flush_count;
-    for(int i=0;i<40;++i) {
-        lv_tick_inc(10);
-        assert(!gbs_scene_step(lv_tick_get()));
-        lv_timer_handler();
-    }
-    assert(count==flush_count);
+    assert(run_motion(400)==0 && count==flush_count);
+    // Reopening a completed cup must neither rewind nor replay the receipt.
+    previous=pixels[171*WIDTH+353];
+    tap(420,48);
+    assert(gbs_ui_page()==GBS_PAGE_SETTINGS && !gbs_scene_active());
+    lv_tick_inc(750);
+    tap(48,48);
+    paint();
+    assert(gbs_ui_page()==GBS_PAGE_HOME && !gbs_scene_active());
+    assert(pixels[171*WIDTH+353]==previous && run_motion(200)==0);
+
+    // New cup, then a failed readback halfway through the move to the dial.
+    approved_job();
+    assert(gbs_scene_active() && !find_text(lv_scr_act(),"已调粗 69.7 µm"));
+    run_motion(800);
+    gbs_scene_select(SCENE_CHECKING,0);
+    run_motion(4890);
+    previous=pixels[171*WIDTH+353];
+    gbs_scene_select(SCENE_UNKNOWN,0);
+    assert(gbs_scene_step(lv_tick_get())); paint();
+    assert(pixels[171*WIDTH+353]==previous);
+    assert(run_motion(1600)>40 && !gbs_scene_active());
     approved_result();
     assert(gbs_scene_active());
+    run_motion(710);
+    previous=pixels[171*WIDTH+353];
     tap(420,48);
     assert(gbs_ui_page()==GBS_PAGE_SETTINGS && !gbs_scene_active());
     lv_tick_inc(80);
     assert(!gbs_scene_step(lv_tick_get()));
     tap(48,48);
-    assert(gbs_ui_page()==GBS_PAGE_HOME);
+    paint();
+    assert(gbs_ui_page()==GBS_PAGE_HOME && gbs_scene_active());
+    assert(pixels[171*WIDTH+353]==previous);
     assert(requests==controls && data_requests==reads);
-    puts("Mosaico motion: timed moves, interruption, idle, navigation and zero device calls passed");
+    puts("Mosaico motion: paced transfer, breathing, direct ack, dial, interruption and navigation passed");
 }
 #endif
 

@@ -9,7 +9,7 @@ or new hardware-acceptance result. Current native screen labels are Chinese.
 
 ## 2.16-inch AMOLED · 480 × 480
 
-Source: the public [AMOLED adaptation branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation).
+Source: the public [AMOLED adaptation branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216).
 See its [features, setup and exact-build status](AMOLED216.md).
 
 <table>

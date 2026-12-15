@@ -16,6 +16,10 @@
   <img src="docs/images/project-cover.png" alt="AMOLED 原生控制界面，使用合成演示数据渲染。">
 </picture>
 
+[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 2.16** · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+
+`manes/amoled-216` · `sh firmware/integrated/tools/build-integrated.sh amoled216`
+
 将 Mahlkönig 的 Generic WiFi 磨豆反馈与 La Marzocco Cloud 集成运行在 ESP32-S3 上，
 日常使用无需电脑、Docker 或 NAS 常开。可选择小巧的无屏反馈桥，也可使用集成咖啡机控制、
 配方跟随和局域网升级的触摸屏版本。首次配对与配置需要电脑。
@@ -48,7 +52,7 @@
 | **升级与调试** | 集成版本支持鉴权局域网 OTA、缓存诊断与真实帧缓冲预览；应用 OTA 保留 NVS 配置。 |
 
 AMOLED 专属功能的公开源码位于
-[`codex/amoled-216-local-adaptation` 分支](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation)，
+[`manes/amoled-216` 分支](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216)，
 目前尚未合入 `main`。
 
 ## 界面预览
@@ -67,11 +71,11 @@ AMOLED 专属功能的公开源码位于
 
 | 板卡／构建 | 屏幕 · Flash／PSRAM | 源码位置 | 当前验证状态 |
 | --- | --- | --- | --- |
-| **Waveshare ESP32-S3-Touch-LCD-1.69** 集成版 | 240 × 280 · 16 MB／8 MB | `main` · `touchscreen` | 已有触摸、双向配方跟随实杯、OTA 和秤开／关状态验证。 |
+| **Waveshare ESP32-S3-Touch-LCD-1.69** 集成版 | 240 × 280 · 16 MB／8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · `touchscreen` | 已有触摸、双向配方跟随实杯、OTA 和秤开／关状态验证。 |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.16** 集成版 | 480 × 480 · 16 MB／8 MB | AMOLED 分支 · `amoled216` | 已有旋转与触摸、PWR 开关机、电量保留和实杯验证；最新显示修正版仍待跨杯实测。 |
 | **ESP32-S3 无屏轻量版** | 8 MB／8 MB octal | `main` · 根目录应用 | 已有反馈移植版本的实机证据，须区分具体构建。 |
 | **ESP32-S3 无屏集成版** | 8 MB／8 MB octal | `main` · `headless` | 本地构建检查通过，独立板卡实测待完成。 |
-| **1.69 英寸外接 Hub 预览版** | 240 × 280 · 16 MB／8 MB | `main` · 根目录 `GBS_TOUCHSCREEN=ON` | 已做模拟器与客户端验证，需要另一台 Hub。 |
+| **1.69 英寸外接 Hub 预览版** | 240 × 280 · 16 MB／8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · 根目录 `GBS_TOUCHSCREEN=ON` | 已做模拟器与客户端验证，需要另一台 Hub。 |
 
 | 咖啡设备 | 本项目的兼容范围 |
 | --- | --- |

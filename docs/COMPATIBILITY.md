@@ -10,11 +10,11 @@ variant of a product family. No ready-to-flash general release is implied.
 
 | Board | Build entry | Flash / PSRAM | Display | Source / evidence |
 | --- | --- | --- | --- | --- |
-| Waveshare ESP32-S3-Touch-LCD-1.69, integrated | `firmware/integrated`: `sh tools/build-integrated.sh touchscreen` | 16 MB / 8 MB octal | 240 × 280, ST7789 / CST816 | `main`. Physical touch, two recipe-follow cups and a separate OTA/scale-state cycle. |
-| Waveshare ESP32-S3-Touch-AMOLED-2.16, integrated | `firmware/integrated`: `sh tools/build-integrated.sh amoled216` | 16 MB / 8 MB octal | 480 × 480, CO5300 / CST9220 | [AMOLED branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation). Physical rotation/touch, battery power cycles, retained scale battery and cup feedback. Latest display fix needs its own cross-cup check. |
+| Waveshare ESP32-S3-Touch-LCD-1.69, integrated | `firmware/integrated`: `sh tools/build-integrated.sh touchscreen` | 16 MB / 8 MB octal | 240 × 280, ST7789 / CST816 | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169). Physical touch, two recipe-follow cups and a separate OTA/scale-state cycle. |
+| Waveshare ESP32-S3-Touch-AMOLED-2.16, integrated | `firmware/integrated`: `sh tools/build-integrated.sh amoled216` | 16 MB / 8 MB octal | 480 × 480, CO5300 / CST9220 | [AMOLED branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216). Physical rotation/touch, battery power cycles, retained scale battery and cup feedback. Latest display fix needs its own cross-cup check. |
 | ESP32-S3, lightweight companion | Root: `idf.py build` | 8 MB / 8 MB octal | None | `main`. Historical feedback/boot evidence has [build-specific limits](UPSTREAM.md#validation). |
 | ESP32-S3, integrated headless | `firmware/integrated`: `sh tools/build-integrated.sh headless` | 8 MB / 8 MB octal | None | `main`. Local build checks; dedicated hardware acceptance pending. |
-| Waveshare 1.69-inch, external-Hub preview | Root: `GBS_TOUCHSCREEN=ON` | 16 MB / 8 MB octal | 240 × 280 | `main`. Synthetic UI/client checks; separate Hub required. See [guide](TOUCHSCREEN.md). |
+| Waveshare 1.69-inch, external-Hub preview | Root: `GBS_TOUCHSCREEN=ON` | 16 MB / 8 MB octal | 240 × 280 | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169). Synthetic UI/client checks; separate Hub required. See [guide](TOUCHSCREEN.md). |
 
 Default display orientation is USB-C on the right. AMOLED automatic rotation
 also maps touch to the chosen orientation. This is a board-specific adaptation;

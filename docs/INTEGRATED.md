@@ -15,11 +15,7 @@ always-on computer is needed at runtime. La Marzocco Cloud is still required.
 | `amoled216` (experimental) | Waveshare ESP32-S3-Touch-AMOLED-2.16, 16 MB / 8 MB octal | `build-integrated-amoled216` | `0x15000` |
 | `mosaico` (experimental) | ESP-Mosaico ESP32-S31, 16 MB NOR / 16 MB PSRAM | `build-integrated-mosaico` | `0x15000` |
 
-Current S31 and shared AMOLED maintenance is on
-[`codex/s31-mosaico-port`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port).
-The earlier S3 AMOLED adaptation remains on
-[`codex/amoled-216-local-adaptation`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation);
-`main` retains the integrated LCD/headless scope.
+Choose the [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216), or [S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) branch for a display board. Use [main](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) for a headless ESP32-S3.
 
 The AMOLED profile is a separate 480 x 480 adaptation with CO5300/CST9220,
 AXP2101 power telemetry, QMI8658 orientation and optional short audio cues.

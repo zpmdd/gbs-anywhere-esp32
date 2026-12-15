@@ -2,8 +2,8 @@
 
 [Project overview](../README.md) · [Integrated application](INTEGRATED.md) · [AMOLED workflow](AMOLED216.md)
 
-**Source:** `codex/s31-mosaico-port`. Select that branch before following this
-guide. The earlier S3 AMOLED work remains on `codex/amoled-216-local-adaptation`;
+**Source:** `manes/s31`. Select that branch before following this
+guide. The earlier S3 AMOLED work remains on `manes/amoled-216`;
 the LCD and headless profiles are also available on `main`.
 
 The `mosaico` profile runs the integrated Hub, grinder worker and 480 × 480

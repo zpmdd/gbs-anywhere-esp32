@@ -2,7 +2,7 @@
 
 Updated 2026-12-08. The integrated firmware now has an ESP-Mosaico ESP32-S31
 profile alongside the existing S3 profiles. Current development is on
-[`codex/s31-mosaico-port`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port);
+[`manes/s31`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31);
 `main` and the older AMOLED branch retain their recorded scopes. All variants
 remain experimental. The results below distinguish local checks, named field
 builds and the remaining hardware gates.
@@ -59,8 +59,8 @@ target or imply that the new board replayed the cup.
 ## AMOLED adaptation and project overview
 
 The original 480 x 480 S3 AMOLED adaptation is public on
-[`codex/amoled-216-local-adaptation`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation).
-Current shared AMOLED maintenance is included in `codex/s31-mosaico-port`.
+[`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216).
+The S31 branch also contains shared display code.
 Neither board adaptation has been merged into `main`.
 The [compatibility matrix](COMPATIBILITY.md) identifies the source and evidence
 for each board. The [English overview](../README.md) includes S31. The
@@ -124,7 +124,7 @@ See the [exact-build status](AMOLED216.md#validation-status-2026-10-23).
 | Earlier S3 builds and simulators | The four original profiles built: root headless/touchscreen and integrated headless/touchscreen. Both native simulator self-tests passed. The initial public import's runtime C/headers matched the archived source. |
 | Initial provisioning | Imported identity starts in monitor mode. Actual NVS generation is tested at both touchscreen/headless sizes, with private file permissions and no credential echo. |
 | Build portability | S3 integrated manifests pin ESP-IDF 5.5.4; Mosaico uses 6.2 preview. Host checks locate cJSON in IDF 5 or the IDF 6 managed dependency. The older 5.5.0 image lacks a required WebSocket transport API. |
-| CI configuration | The [workflow](../.github/workflows/ci.yml) retains the root S3 builds, adds S3 AMOLED to the IDF 5.5.4 integrated job, and adds a separate S31 job pinned to the validated IDF revision. Check [the branch's hosted runs](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml?query=branch%3Acodex%2Fs31-mosaico-port) for the result of a specific commit; local and remote results remain separate evidence. |
+| CI configuration | The [workflow](../.github/workflows/ci.yml) retains the root S3 builds, adds S3 AMOLED to the IDF 5.5.4 integrated job, and adds a separate S31 job pinned to the validated IDF revision. Check [the branch's hosted runs](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml?query=branch%3Amanes%2Fs31) for the result of a specific commit; local and remote results remain separate evidence. |
 | Production release/security | Still experimental. No general firmware release, armed eFuse tool or security-gate certification is part of this publication. |
 
 The S3 integrated CI job includes host and crypto checks, LCD/AMOLED simulator

@@ -6,7 +6,7 @@
 
 **Your grinder, espresso machine and coffee workflow — on one ESP32-S3 or ESP32-S31.**
 
-[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=codex%2Fs31-mosaico-port)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
+[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=manes%2Fs31)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-53694d)](LICENSE)
 [![Platform: ESP32-S3 / ESP32-S31](https://img.shields.io/badge/platform-ESP32--S3%20%2F%20ESP32--S31-53694d)](docs/COMPATIBILITY.md)
 [![Status: experimental](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
@@ -15,6 +15,10 @@
   <source media="(max-width: 640px)" srcset="docs/images/project-cover-mobile.png">
   <img src="docs/images/project-cover.png" alt="Native AMOLED control surface, rendered with synthetic demo data.">
 </picture>
+
+[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · **ESP-Mosaico S31**
+
+`manes/s31` · `sh firmware/integrated/tools/build-integrated.sh mosaico`
 
 Run Mahlkönig Generic WiFi grinder feedback and La Marzocco Cloud integration
 without an always-on computer, container or NAS. Choose a compact headless
@@ -82,12 +86,6 @@ The lightweight build handles feedback without recipe or machine controls.
 | **AMOLED battery sessions** | Scale battery inside one icon, separate device battery, retained history across shutdown, warm-up estimates, optional rotation, physical buttons and audible milestones. |
 | **Updates & diagnostics** | Authenticated LAN OTA, cached diagnostics and framebuffer preview on integrated builds. Application OTA preserves NVS configuration. |
 
-Current AMOLED maintenance and the ESP-Mosaico port are on
-[`codex/s31-mosaico-port`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port).
-The earlier S3-only adaptation remains on
-[`codex/amoled-216-local-adaptation`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation).
-Neither board adaptation is part of `main`; use the matching branch and guide.
-
 ## See the interface
 
 <table>
@@ -107,12 +105,12 @@ of a new field test. [More screens, browser UI and image provenance →](docs/GA
 
 | Board / build | Display · flash / PSRAM | Source | Evidence |
 | --- | --- | --- | --- |
-| **Waveshare ESP32-S3-Touch-LCD-1.69** · integrated | 240 × 280 · 16 MB / 8 MB | `main`, `touchscreen` | Physical touch, recipe-follow cups in both directions, OTA and scale-state cycle. |
-| **Waveshare ESP32-S3-Touch-AMOLED-2.16** · integrated | 480 × 480 · 16 MB / 8 MB | [Current development branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port), `amoled216` | Earlier S3 builds have rotation/touch, PWR, battery and cup evidence; an earlier source revision passed an isolated S3 build regression. |
-| **ESP-Mosaico, ESP32-S31** · integrated | 480 × 480 · 16 MB / 16 MB | [S31 branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port), `mosaico` | `96c43cd7`: sleep/wake readiness and one real recipe-follow cup with acknowledged feedback. Earlier builds cover BLE temperature, rotation/touch and sound. Repeatability and endurance pending. |
+| **Waveshare ESP32-S3-Touch-LCD-1.69** · integrated | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), `touchscreen` | Physical touch, recipe-follow cups in both directions, OTA and scale-state cycle. |
+| **Waveshare ESP32-S3-Touch-AMOLED-2.16** · integrated | 480 × 480 · 16 MB / 8 MB | [AMOLED branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216), `amoled216` | Earlier S3 builds have rotation/touch, PWR, battery and cup evidence; an earlier source revision passed an isolated S3 build regression. |
+| **ESP-Mosaico, ESP32-S31** · integrated | 480 × 480 · 16 MB / 16 MB | [S31 branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31), `mosaico` | `96c43cd7`: sleep/wake readiness and one real recipe-follow cup with acknowledged feedback. Earlier builds cover BLE temperature, rotation/touch and sound. Repeatability and endurance pending. |
 | **ESP32-S3, no display** · lightweight | 8 MB / 8 MB octal | `main`, root application | Feedback-port hardware evidence; exact-build limits apply. |
 | **ESP32-S3, no display** · integrated | 8 MB / 8 MB octal | `main`, `headless` | Local build checks; dedicated physical acceptance pending. |
-| **1.69-inch external-Hub preview** | 240 × 280 · 16 MB / 8 MB | `main`, root `GBS_TOUCHSCREEN=ON` | Simulator/client validation; needs a separate Hub. |
+| **1.69-inch external-Hub preview** | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), root `GBS_TOUCHSCREEN=ON` | Simulator/client validation; needs a separate Hub. |
 
 ### Grinder, machine and scale
 

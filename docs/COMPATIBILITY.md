@@ -10,18 +10,18 @@ variant of a product family. No ready-to-flash general release is implied.
 
 | Board | Build entry | Flash / PSRAM | Display | Source / evidence |
 | --- | --- | --- | --- | --- |
-| Waveshare ESP32-S3-Touch-LCD-1.69, integrated | `firmware/integrated`: `sh tools/build-integrated.sh touchscreen` | 16 MB / 8 MB octal | 240 × 280, ST7789 / CST816 | `main`. Physical touch, two recipe-follow cups and a separate OTA/scale-state cycle. |
-| Waveshare ESP32-S3-Touch-AMOLED-2.16, integrated | `firmware/integrated`: `sh tools/build-integrated.sh amoled216` | 16 MB / 8 MB octal | 480 × 480, CO5300 / CST9220 | [Current development branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port). Earlier S3 builds have rotation/touch, battery and cup evidence; an earlier source revision passed an isolated S3 build regression. See [exact-build scope](AMOLED216.md). |
-| ESP-Mosaico, ESP32-S31, integrated | `firmware/integrated`: `sh tools/build-integrated.sh mosaico` | 16 MB NOR / 16 MB PSRAM | 480 × 480, CO5300 / CST9220 | [S31 branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port). `96c43cd7` passed sleep/wake readiness and one recipe-follow cup with acknowledged feedback. [Exact-build evidence; repeatability/endurance pending](MOSAICO.md). |
+| Waveshare ESP32-S3-Touch-LCD-1.69, integrated | `firmware/integrated`: `sh tools/build-integrated.sh touchscreen` | 16 MB / 8 MB octal | 240 × 280, ST7789 / CST816 | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169). Physical touch, two recipe-follow cups and a separate OTA/scale-state cycle. |
+| Waveshare ESP32-S3-Touch-AMOLED-2.16, integrated | `firmware/integrated`: `sh tools/build-integrated.sh amoled216` | 16 MB / 8 MB octal | 480 × 480, CO5300 / CST9220 | [AMOLED branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216). Earlier S3 builds have rotation/touch, battery and cup evidence; an earlier source revision passed an isolated S3 build regression. See [exact-build scope](AMOLED216.md). |
+| ESP-Mosaico, ESP32-S31, integrated | `firmware/integrated`: `sh tools/build-integrated.sh mosaico` | 16 MB NOR / 16 MB PSRAM | 480 × 480, CO5300 / CST9220 | [S31 branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31). `96c43cd7` passed sleep/wake readiness and one recipe-follow cup with acknowledged feedback. [Exact-build evidence; repeatability/endurance pending](MOSAICO.md). |
 | ESP32-S3, lightweight companion | Root: `idf.py build` | 8 MB / 8 MB octal | None | `main`. Historical feedback/boot evidence has [build-specific limits](UPSTREAM.md#validation). |
 | ESP32-S3, integrated headless | `firmware/integrated`: `sh tools/build-integrated.sh headless` | 8 MB / 8 MB octal | None | `main`. Local build checks; dedicated hardware acceptance pending. |
-| Waveshare 1.69-inch, external-Hub preview | Root: `GBS_TOUCHSCREEN=ON` | 16 MB / 8 MB octal | 240 × 280 | `main`. Synthetic UI/client checks; separate Hub required. See [guide](TOUCHSCREEN.md). |
+| Waveshare 1.69-inch, external-Hub preview | Root: `GBS_TOUCHSCREEN=ON` | 16 MB / 8 MB octal | 240 × 280 | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169). Synthetic UI/client checks; separate Hub required. See [guide](TOUCHSCREEN.md). |
 
 Default display orientation is USB-C on the right. AMOLED automatic rotation
 also maps touch to the chosen orientation. This is a board-specific adaptation;
 matching a chip name or resolution alone does not establish pin or display
 compatibility. The earlier S3-only AMOLED source remains on
-[`codex/amoled-216-local-adaptation`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation);
+[`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216);
 the current S31 branch also retains the S3 profiles. Other boards, pinouts and
 memory layouts need separate work. S3 and S31 firmware images are not interchangeable.
 

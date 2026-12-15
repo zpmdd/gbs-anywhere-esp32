@@ -9,7 +9,7 @@ or new hardware-acceptance result. Current native screen labels are Chinese.
 
 ## S31 wake recovery · 480 × 480
 
-Source: `codex/s31-mosaico-port`, the native renderer used by build `96c43cd7`.
+Source: `manes/s31`, the native renderer used by build `96c43cd7`.
 These are **synthetic simulator frames**, separate from the physical sleep/wake
 and cup evidence in the [Mosaico guide](MOSAICO.md#wake-readiness-on-the-home-screen).
 
@@ -29,7 +29,7 @@ short press to wake. Wait for readiness before grinding.
 
 ## 2.16-inch AMOLED · 480 × 480
 
-Source: the public [AMOLED adaptation branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation).
+Source: the public [AMOLED adaptation branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216).
 See its [features, setup and exact-build status](AMOLED216.md).
 
 <table>

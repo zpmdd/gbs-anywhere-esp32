@@ -2,16 +2,11 @@
 
 [Project overview](../README.md) · [Compatibility](COMPATIBILITY.md)
 
-**Source:** current maintenance is on
-[`codex/s31-mosaico-port`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/s31-mosaico-port),
-which retains this S3 profile and adds a separate Mosaico profile. The earlier
-S3-only adaptation remains on
-[`codex/amoled-216-local-adaptation`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation).
-Neither board adaptation is on `main`. For the current source:
+**Source**  [Waveshare 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
 
 ```sh
 git fetch origin
-git switch --track origin/codex/s31-mosaico-port
+git switch --track origin/manes/amoled-216
 ```
 
 This profile targets the Waveshare ESP32-S3-Touch-AMOLED-2.16. It shares the

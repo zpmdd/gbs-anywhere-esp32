@@ -19,7 +19,7 @@
 
 **用一块 ESP32-S3，连接磨豆机、咖啡机和每天的咖啡流程。**
 
-[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=manes%2Fs31)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
+[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
 [![许可证：AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-53694d)](LICENSE)
 [![平台：ESP32-S3](https://img.shields.io/badge/platform-ESP32--S3-53694d)](docs/COMPATIBILITY.md)
 [![状态：实验性](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
@@ -32,6 +32,8 @@
 [ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · **ESP-Mosaico S31**
 
 `manes/s31` · `sh firmware/integrated/tools/build-integrated.sh mosaico`
+
+[Integrated device builds](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 
 将 Mahlkönig 的 Generic WiFi 磨豆反馈与 La Marzocco Cloud 集成运行在 ESP32-S3 上，
 日常使用无需电脑、Docker 或 NAS 常开。可选择小巧的无屏反馈桥，也可使用集成咖啡机控制、
@@ -65,8 +67,7 @@
 | **升级与调试** | 集成版本支持鉴权局域网 OTA、缓存诊断与真实帧缓冲预览；应用 OTA 保留 NVS 配置。 |
 
 AMOLED 专属功能的公开源码位于
-[`manes/amoled-216` 分支](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216)，
-目前尚未合入 `main`。
+[`manes/amoled-216` 分支](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216)。
 
 ## 界面预览
 

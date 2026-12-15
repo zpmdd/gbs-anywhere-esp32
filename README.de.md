@@ -19,7 +19,7 @@
 
 **Mühle, Espressomaschine und Kaffeeablauf — auf einem ESP32-S3.**
 
-[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=manes%2Fs31)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
+[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
 [![Lizenz: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-53694d)](LICENSE)
 [![Plattform: ESP32-S3](https://img.shields.io/badge/platform-ESP32--S3-53694d)](docs/COMPATIBILITY.md)
 [![Status: experimentell](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
@@ -32,6 +32,8 @@
 [ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · **ESP-Mosaico S31**
 
 `manes/s31` · `sh firmware/integrated/tools/build-integrated.sh mosaico`
+
+[Integrated device builds](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 
 Mahlkönig-Generic-WiFi-Rückmeldung und La-Marzocco-Cloud-Anbindung ohne dauerhaft
 laufenden Computer, Container oder NAS. Zur Wahl stehen eine kleine Bridge ohne
@@ -72,8 +74,7 @@ Maschinensteuerung. [Integrierte Firmware →](docs/INTEGRATED.md)
   Framebuffer-Vorschau in den integrierten Builds. Anwendungs-OTA erhält die NVS-Konfiguration.
 
 Die AMOLED-Anpassung liegt im öffentlichen Branch
-[`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216)
-und ist noch nicht in `main` enthalten.
+[`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216).
 
 ## Oberfläche
 

@@ -1,4 +1,5 @@
 #include "hub_ble.h"
+#include "hub_grinder_standby.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -2438,7 +2439,7 @@ static esp_err_t execute_ble_write_json(
     confirmation_proof_candidate.conn_handle = BLE_HS_CONN_HANDLE_NONE;
     char status[128] = {0};
     if (err == ESP_OK) {
-        if (!hub_config_machine_selection_matches(&target)
+        if (!hub_config_machine_selection_matches(&target) || !hub_command_side_effect_allowed()
             || strcmp(op.selection.serial_number, target.serial_number) != 0) {
             set_last_error("BLE command target changed before write.");
             guard_rejected = true;
@@ -3598,6 +3599,7 @@ static void hub_ble_worker_task(void *param)
 
         hub_ble_worker_job_t job = {0};
         if (xQueueReceive(ble_worker_job_queue, &job, 0) == pdTRUE) {
+            uint32_t cache_sequence_before_job = ble_state.cache_sequence;
             ble_worker_job_yielded = false;
             ble_worker_job_owner = xTaskGetCurrentTaskHandle();
             ble_worker_job_active = true;
@@ -3605,11 +3607,22 @@ static void hub_ble_worker_task(void *param)
             ble_worker_job_active = false;
             ble_worker_job_owner = NULL;
             record_ble_worker_stack_high_water_mark();
+            /* HTTP job success alone does not prove a fresh BLE observation. */
+            if (!ble_worker_job_yielded
+                && ble_state.cache_sequence != cache_sequence_before_job
+                && ble_state.consecutive_failures == 0
+                && ble_cache_is_fresh()) {
+                full_read_delay_ms = HUB_BLE_WORKER_POLL_MS;
+            }
             ble_worker_job_yielded = false;
             xSemaphoreGive(ble_worker_job_complete);
             continue;
         }
 
+        if (hub_grinder_standby_active()) {
+            full_read_delay_ms = 2000;
+            continue;
+        }
         if (!hub_ble_configured()) {
             hub_brew_timer_update_source_stale(esp_timer_get_time());
             full_read_delay_ms = ble_worker_retry_delay_ms(ble_state.consecutive_failures);
@@ -3659,6 +3672,13 @@ esp_err_t hub_ble_start_worker(void)
     }
     return ESP_OK;
 }
+
+#ifdef HUB_MOSAICO
+void hub_ble_wake_worker(void)
+{
+    if (ble_worker_handle) xTaskNotifyGive(ble_worker_handle);
+}
+#endif
 
 bool hub_ble_configured(void)
 {

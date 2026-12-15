@@ -130,19 +130,35 @@ bool gbs_latest_coffee(const cJSON *json, gbs_coffee_t *coffee)
         if (!isfinite(when) || when <= coffee->time_ms || when >= 9007199254740991.0) continue;
         coffee->time_ms = (int64_t)when;
         coffee->usable = false;
+        coffee->time_usable = false;
         coffee->duration_ms = 0;
         coffee->mass_mg = 0;
         const cJSON *valid = cJSON_GetObjectItemCaseSensitive(item, "valid");
         if (valid && !cJSON_IsTrue(valid)) continue;
         double seconds = number(item, "extractionSeconds"), grams = number(item, "doseValue");
-        // Use measured weight only: missing scale data must never become an invented result.
-        if (!isfinite(seconds) || seconds <= 0 || seconds * 1000 > UINT32_MAX ||
-            !isfinite(grams) || grams <= 0 || grams > 5000) continue;
+        if (!isfinite(seconds) || seconds <= 0 || seconds * 1000 > UINT32_MAX) continue;
         coffee->duration_ms = (uint32_t)round(seconds * 1000);
+        coffee->time_usable = coffee->duration_ms > 0;
+        // A missing measurement stays missing; the explicit time mode selects its protocol mass later.
+        if (!isfinite(grams) || grams <= 0 || grams > 5000) continue;
         coffee->mass_mg = (uint32_t)round(round(grams * 10) * 100);
         coffee->usable = coffee->duration_ms > 0 && coffee->mass_mg > 0;
     }
     return true;
+}
+
+bool gbs_coffee_feedback(const gbs_coffee_t *coffee, bool time_only, double target, gbs_coffee_t *result)
+{
+    *result = *coffee;
+    if (!time_only) return coffee->usable && !coffee->recipe_mass && coffee->mass_mg && coffee->duration_ms;
+    if (!(coffee->time_usable || coffee->usable) || !coffee->duration_ms || !isfinite(target) || target <= 0 || target > 5000) {
+        result->usable = false;
+        return false;
+    }
+    result->mass_mg = (uint32_t)round(target * 1000);
+    result->recipe_mass = true;
+    result->usable = result->mass_mg > 0;
+    return result->usable;
 }
 
 bool gbs_seen(const gbs_ledger_t *ledger, const char *uuid)
@@ -200,13 +216,20 @@ cJSON *gbs_accept_body(uint32_t pairing, const gbs_job_t *job)
     return body;
 }
 
+uint32_t gbs_grinder_duration_ms(uint32_t measured_ms)
+{
+    // The E65W wraps the reported duration modulo 65,536 ms.
+    return measured_ms > UINT16_MAX ? UINT16_MAX : measured_ms;
+}
+
 cJSON *gbs_done_body(uint32_t pairing, const gbs_job_t *job,
                      const gbs_coffee_t *coffee, const char *event_uuid, bool canceled)
 {
     if (!gbs_uuid_valid(event_uuid) || (!canceled && !coffee->usable)) return NULL;
     cJSON *body = paired(pairing, job);
     if (!body) return NULL;
-    if (!cJSON_AddNumberToObject(body, "durationFinalMs", canceled ? 0 : coffee->duration_ms) ||
+    uint32_t duration_ms = canceled ? 0 : gbs_grinder_duration_ms(coffee->duration_ms);
+    if (!cJSON_AddNumberToObject(body, "durationFinalMs", duration_ms) ||
         !cJSON_AddNumberToObject(body, "massFinalMg", canceled ? 0 : coffee->mass_mg) ||
         !cJSON_AddStringToObject(body, "brewEventUuid", event_uuid) ||
         !cJSON_AddStringToObject(body, "result", canceled ? "Canceled" : "Success")) {

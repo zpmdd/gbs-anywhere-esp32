@@ -1,4 +1,5 @@
 #include "hub_cloud.h"
+#include "nvs.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -7,15 +8,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <sys/time.h>
 
 #include "cJSON.h"
 #include "esp_crt_bundle.h"
+#include "esp_attr.h"
 #include "esp_check.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
 #include "esp_random.h"
@@ -28,10 +32,18 @@
 #include "hub_command_coordinator.h"
 #include "hub_http_response.h"
 #include "hub_state_keeper.h"
+#include "hub_wifi.h"
+#ifdef HUB_GRINDER
+#include "hub_grinder.h"
+#endif
 #include "miniz.h"
 #include "mbedtls/base64.h"
+#if ESP_IDF_VERSION_MAJOR >= 6
+#include "psa/crypto.h"
+#else
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
+#endif
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
 
@@ -97,6 +109,8 @@ typedef struct {
     uint32_t free_heap;
     uint32_t internal_largest;
     uint32_t attempts;
+    uint8_t access_rejections;
+    int64_t observed_ms;
 } readonly_http_diag_t;
 
 typedef struct {
@@ -108,10 +122,16 @@ typedef struct {
     char serial_number[HUB_CONFIG_MAX_MACHINE_SERIAL_LEN + 1];
     uint32_t selection_generation;
     bool connected;
+    bool explicitly_offline;
+    bool bbw_doses_invalid;
     bool coffee_temperature_set;
     double coffee_temperature;
     bool steam_level_set;
     int steam_level;
+    bool steam_enabled_set, steam_enabled;
+    char machine_mode[16];
+    bool machine_brewing;
+    int64_t boiler_observed_ms;
     char coffee_boiler_ready_time[32];
     char steam_boiler_ready_time[32];
     bool total_coffee_set;
@@ -158,6 +178,7 @@ static bool machine_selected = false;
 static bool ble_token_cached = false;
 static bool cached_snapshot = false;
 static bool sntp_initialized = false;
+static atomic_bool sntp_synchronized, sntp_failed;
 static bool command_refresh_pending = false;
 static uint32_t command_refresh_generation = 0;
 static bool refresh_running = false;
@@ -183,7 +204,71 @@ static int64_t auth_refresh_last_success_uptime_ms = 0;
 static portMUX_TYPE auth_diag_lock = portMUX_INITIALIZER_UNLOCKED;
 static readonly_http_diag_t readonly_http_diags[READONLY_DIAG_COUNT] = {0};
 static portMUX_TYPE readonly_http_diag_lock = portMUX_INITIALIZER_UNLOCKED;
+static int64_t policy_required_ms;
 static bool cached_snapshot_matches_selection(void);
+
+typedef enum {
+    TIMING_READY, TIMING_LOCK, TIMING_COOLDOWN, TIMING_HEAP,
+    TIMING_READ_CONTEXT, TIMING_READ_PARSE, TIMING_WRITE_CONTEXT,
+    TIMING_LOCAL_SAVE, TIMING_RETRY, TIMING_PHASE_COUNT
+} cloud_timing_phase_t;
+typedef struct {
+    int method, status, error, connection_close;
+    bool reused_handle;
+    uint32_t connection_events, response_bytes;
+    int32_t connect_us, headers_us, first_response_us;
+    uint32_t sign_us, internal_free_before, internal_largest_before;
+    int32_t init_us, perform_us, finish_us;
+} cloud_http_timing_t;
+enum { CLOUD_TIMING_HTTP_CAPACITY = 4 };
+typedef struct {
+    char request_id[HUB_COMMAND_REQUEST_ID_CAPACITY];
+    int64_t started_us, completed_ms;
+    uint32_t phase_us[TIMING_PHASE_COUNT], phases, execution_us, http_count;
+    cloud_http_timing_t http[CLOUD_TIMING_HTTP_CAPACITY];
+} cloud_command_timing_t;
+static EXT_RAM_BSS_ATTR cloud_command_timing_t command_timing, completed_timing;
+static atomic_uintptr_t timing_owner;
+static portMUX_TYPE command_timing_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static bool cloud_timing_owned(void)
+{
+    return atomic_load(&timing_owner) == (uintptr_t)xTaskGetCurrentTaskHandle();
+}
+
+void hub_cloud_command_timing_begin(const char *request_id)
+{
+    if (!hub_command_request_id_valid(request_id)) return;
+    memset(&command_timing, 0, sizeof(command_timing));
+    snprintf(command_timing.request_id, sizeof(command_timing.request_id), "%s", request_id);
+    command_timing.started_us = esp_timer_get_time();
+    atomic_store(&timing_owner, (uintptr_t)xTaskGetCurrentTaskHandle());
+}
+
+void hub_cloud_command_timing_end(void)
+{
+    if (!cloud_timing_owned()) return;
+    int64_t now = esp_timer_get_time();
+    command_timing.execution_us = (uint32_t)(now - command_timing.started_us);
+    command_timing.completed_ms = now / 1000;
+    portENTER_CRITICAL(&command_timing_lock);
+    completed_timing = command_timing;
+    portEXIT_CRITICAL(&command_timing_lock);
+    atomic_store(&timing_owner, 0);
+}
+
+static void cloud_timing_add(cloud_timing_phase_t phase, int64_t started_us)
+{
+    if (!cloud_timing_owned()) return;
+    command_timing.phase_us[phase] += (uint32_t)(esp_timer_get_time() - started_us);
+    command_timing.phases |= 1U << phase;
+}
+
+typedef struct {
+    http_response_t *response;
+    cloud_http_timing_t timing;
+    int64_t perform_started_us;
+} cloud_http_event_context_t;
 
 static void copy_snapshot(cloud_snapshot_t *out, bool *has_cached_snapshot)
 {
@@ -242,8 +327,16 @@ static void record_readonly_http_diag(
     uint32_t free_heap = (uint32_t)esp_get_free_heap_size();
     uint32_t internal_largest =
         (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    int64_t observed_ms = esp_timer_get_time() / 1000;
 
     portENTER_CRITICAL(&readonly_http_diag_lock);
+    readonly_http_diag_t *diag = &readonly_http_diags[kind];
+    if (observed_ms < diag->observed_ms || observed_ms - diag->observed_ms > 120000)
+        diag->access_rejections = 0;
+    if (status_code == 403 || status_code == 412) {
+        if (diag->access_rejections < 2) diag->access_rejections++;
+    } else diag->access_rejections = 0;
+    diag->observed_ms = observed_ms;
     readonly_http_diags[kind].err = err;
     readonly_http_diags[kind].status_code = status_code;
     readonly_http_diags[kind].duration_ms = duration_ms;
@@ -253,6 +346,58 @@ static void record_readonly_http_diag(
     readonly_http_diags[kind].internal_largest = internal_largest;
     readonly_http_diags[kind].attempts++;
     portEXIT_CRITICAL(&readonly_http_diag_lock);
+}
+
+static void record_cloud_policy_response(int status_code, const http_response_t *response)
+{
+    bool required = false;
+    // Only retain the documented code, never a vendor response body or message.
+    if (status_code >= 400 && status_code < 500 && response && response->data
+        && response->len > 0 && response->len <= 1024) {
+        const char *end = NULL;
+        cJSON *root = cJSON_ParseWithLengthOpts(response->data, response->len + 1, &end, true);
+        const cJSON *code = cJSON_GetObjectItemCaseSensitive(root, "code");
+        required = end == response->data + response->len && cJSON_IsString(code)
+            && !strcmp(code->valuestring, "USER_MUST_ACCEPT_POLICY");
+        cJSON_Delete(root);
+    }
+    int64_t observed_ms = esp_timer_get_time() / 1000;
+    portENTER_CRITICAL(&readonly_http_diag_lock);
+    policy_required_ms = required ? observed_ms : 0;
+    portEXIT_CRITICAL(&readonly_http_diag_lock);
+}
+
+bool hub_cloud_policy_acceptance_required(void)
+{
+    int64_t authenticated_ms = hub_cloud_auth_refresh_last_success_uptime_ms();
+    if (!hub_wifi_station_has_ip() || strcmp(hub_cloud_time_status(), "synchronized") || authenticated_ms <= 0)
+        return false;
+    portENTER_CRITICAL(&readonly_http_diag_lock);
+    int64_t observed_ms = policy_required_ms;
+    portEXIT_CRITICAL(&readonly_http_diag_lock);
+    int64_t now = esp_timer_get_time() / 1000;
+    return observed_ms > 0 && observed_ms >= authenticated_ms
+        && now >= observed_ms && now - observed_ms <= 120000;
+}
+
+bool hub_cloud_app_check_suggested(void)
+{
+    if (hub_cloud_policy_acceptance_required()) return true;
+    int64_t authenticated_ms = hub_cloud_auth_refresh_last_success_uptime_ms();
+    if (!hub_wifi_station_has_ip() || strcmp(hub_cloud_time_status(), "synchronized") || authenticated_ms <= 0)
+        return false;
+    readonly_http_diag_t things, dashboard;
+    portENTER_CRITICAL(&readonly_http_diag_lock);
+    things = readonly_http_diags[READONLY_DIAG_THINGS];
+    dashboard = readonly_http_diags[READONLY_DIAG_DASHBOARD];
+    portEXIT_CRITICAL(&readonly_http_diag_lock);
+    int64_t now = esp_timer_get_time() / 1000;
+    // Paired repeated rejection suggests checking the app, not proof of a terms update.
+    return things.access_rejections >= 2 && dashboard.access_rejections >= 2
+        && (things.status_code == 403 || dashboard.status_code == 403)
+        && things.observed_ms >= authenticated_ms && dashboard.observed_ms >= authenticated_ms
+        && now >= things.observed_ms && now - things.observed_ms <= 120000
+        && now >= dashboard.observed_ms && now - dashboard.observed_ms <= 120000;
 }
 
 static void clear_cached_fields(void)
@@ -403,10 +548,12 @@ static esp_err_t cloud_command_io_lock(
         return ESP_ERR_TIMEOUT;
     }
     set_cloud_command_waiting(true);
+    int64_t stage_started = esp_timer_get_time();
     BaseType_t taken = xSemaphoreTake(
         refresh_mutex,
         pdMS_TO_TICKS((uint32_t)lock_wait_ms)
     );
+    cloud_timing_add(TIMING_LOCK, stage_started);
     if (taken != pdTRUE) {
         set_cloud_command_waiting(false);
         return ESP_ERR_TIMEOUT;
@@ -421,12 +568,16 @@ static esp_err_t cloud_command_io_lock(
             cloud_command_io_cancel_lock();
             return ESP_ERR_TIMEOUT;
         }
+        stage_started = esp_timer_get_time();
         vTaskDelay(pdMS_TO_TICKS((uint32_t)cooldown_ms));
+        cloud_timing_add(TIMING_COOLDOWN, stage_started);
     }
+    stage_started = esp_timer_get_time();
     esp_err_t settle_err = cloud_command_wait_for_internal_heap(
         deadline,
         required_after_ms
     );
+    cloud_timing_add(TIMING_HEAP, stage_started);
     if (settle_err != ESP_OK) {
         cloud_command_io_cancel_lock();
         return settle_err;
@@ -762,6 +913,11 @@ static void record_auth_refresh_result(bool succeeded)
         auth_refresh_failure_count++;
     }
     portEXIT_CRITICAL(&auth_diag_lock);
+    portENTER_CRITICAL(&readonly_http_diag_lock);
+    readonly_http_diags[READONLY_DIAG_THINGS].access_rejections = 0;
+    readonly_http_diags[READONLY_DIAG_DASHBOARD].access_rejections = 0;
+    policy_required_ms = 0;
+    portEXIT_CRITICAL(&readonly_http_diag_lock);
 }
 
 static esp_err_t parse_installation_key(const char *config_value, installation_key_t *key)
@@ -810,7 +966,9 @@ static esp_err_t generate_request_proof(const char *base_string, const unsigned 
     }
 
     unsigned char digest[32] = {0};
-    mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), work, sizeof(work), digest);
+    if (mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), work, sizeof(work), digest) != 0) {
+        return ESP_FAIL;
+    }
     return base64_encode_alloc(digest, sizeof(digest), proof, proof_len);
 }
 
@@ -841,31 +999,39 @@ static bool time_is_reasonable(void)
     return tm.tm_year + 1900 >= 2025;
 }
 
+const char *hub_cloud_time_status(void)
+{
+    if (atomic_load(&sntp_synchronized) && time_is_reasonable()) return "synchronized";
+    return atomic_load(&sntp_failed) ? "failed" : "syncing";
+}
+
 static esp_err_t ensure_time_synced(void)
 {
-    if (time_is_reasonable()) {
+    // RTC retains a plausible date across deep sleep, not proof of a fresh clock sync.
+    if (atomic_load(&sntp_synchronized) && time_is_reasonable()) {
         return ESP_OK;
     }
+    atomic_store(&sntp_failed, false);
 
     if (!sntp_initialized) {
         esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
         config.wait_for_sync = true;
         esp_err_t err = esp_netif_sntp_init(&config);
         if (err != ESP_OK) {
+            atomic_store(&sntp_failed, true);
             return err;
         }
         sntp_initialized = true;
     }
 
     for (int i = 0; i < 15; i++) {
-        if (time_is_reasonable()) {
-            return ESP_OK;
-        }
         esp_err_t err = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(2000));
         if (err == ESP_OK && time_is_reasonable()) {
+            atomic_store(&sntp_synchronized, true);
             return ESP_OK;
         }
     }
+    atomic_store(&sntp_failed, true);
     return ESP_ERR_TIMEOUT;
 }
 
@@ -884,29 +1050,40 @@ static esp_err_t sign_with_installation_key(
     size_t signature_len = 0;
 
     mbedtls_pk_context pk;
+    mbedtls_pk_init(&pk);
+#if ESP_IDF_VERSION_MAJOR < 6
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context ctr_drbg;
-    mbedtls_pk_init(&pk);
     mbedtls_entropy_init(&entropy);
     mbedtls_ctr_drbg_init(&ctr_drbg);
+#endif
 
     if (base64_decode_alloc(key->private_key_b64, &private_der, &private_der_len) != ESP_OK) {
         goto cleanup;
     }
 
+#if ESP_IDF_VERSION_MAJOR >= 6
+    if (psa_crypto_init() != PSA_SUCCESS ||
+        mbedtls_pk_parse_key(&pk, private_der, private_der_len, NULL, 0) != 0) {
+        goto cleanup;
+    }
+#else
     if (mbedtls_ctr_drbg_seed(&ctr_drbg, mbedtls_entropy_func, &entropy, (const unsigned char *)"lamabuddy", 9) != 0) {
         goto cleanup;
     }
     if (mbedtls_pk_parse_key(&pk, private_der, private_der_len, NULL, 0, mbedtls_ctr_drbg_random, &ctr_drbg) != 0) {
         goto cleanup;
     }
+#endif
 
-    mbedtls_md(
+    if (mbedtls_md(
         mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
         (const unsigned char *)signature_data,
         strlen(signature_data),
         hash
-    );
+    ) != 0) {
+        goto cleanup;
+    }
     if (mbedtls_pk_sign(
             &pk,
             MBEDTLS_MD_SHA256,
@@ -914,9 +1091,12 @@ static esp_err_t sign_with_installation_key(
             sizeof(hash),
             signature,
             sizeof(signature),
-            &signature_len,
+            &signature_len
+#if ESP_IDF_VERSION_MAJOR < 6
+            ,
             mbedtls_ctr_drbg_random,
             &ctr_drbg
+#endif
         ) != 0) {
         goto cleanup;
     }
@@ -926,8 +1106,10 @@ static esp_err_t sign_with_installation_key(
 cleanup:
     free(private_der);
     mbedtls_pk_free(&pk);
+#if ESP_IDF_VERSION_MAJOR < 6
     mbedtls_ctr_drbg_free(&ctr_drbg);
     mbedtls_entropy_free(&entropy);
+#endif
     return err;
 }
 
@@ -956,16 +1138,25 @@ static esp_err_t generate_signed_headers(
 
 static esp_err_t http_event_handler(esp_http_client_event_t *evt)
 {
-    if (evt->event_id != HTTP_EVENT_ON_DATA || evt->data == NULL || evt->data_len <= 0) {
-        return ESP_OK;
+    cloud_http_event_context_t *context = evt->user_data;
+    if (context == NULL) return ESP_OK;
+    int32_t elapsed = (int32_t)(esp_timer_get_time() - context->perform_started_us);
+    if (evt->event_id == HTTP_EVENT_ON_CONNECTED) {
+        context->timing.connection_events++;
+        if (context->timing.connect_us < 0) context->timing.connect_us = elapsed;
     }
-
-    http_response_t *response = (http_response_t *)evt->user_data;
-    if (response == NULL) {
-        return ESP_OK;
+    if (evt->event_id == HTTP_EVENT_HEADERS_SENT && context->timing.headers_us < 0)
+        context->timing.headers_us = elapsed;
+    if ((evt->event_id == HTTP_EVENT_ON_HEADER || evt->event_id == HTTP_EVENT_ON_DATA)
+        && context->timing.first_response_us < 0) context->timing.first_response_us = elapsed;
+    if (evt->event_id == HTTP_EVENT_ON_HEADER && evt->header_key && evt->header_value
+        && !strcasecmp(evt->header_key, "Connection")) {
+        if (!strcasecmp(evt->header_value, "close")) context->timing.connection_close = 1;
+        else if (!strcasecmp(evt->header_value, "keep-alive")) context->timing.connection_close = 0;
     }
-
-    return hub_http_response_append(response, evt->data, (size_t)evt->data_len);
+    if (evt->event_id == HTTP_EVENT_ON_DATA && evt->data && evt->data_len > 0)
+        return hub_http_response_append(context->response, evt->data, (size_t)evt->data_len);
+    return ESP_OK;
 }
 
 static bool http_response_is_gzip(const http_response_t *response)
@@ -1145,58 +1336,150 @@ static esp_err_t cloud_http_request_once(
     const char *body,
     http_response_t *response,
     int *status_code,
-    int timeout_ms
+    int timeout_ms,
+    esp_http_client_handle_t *session,
+    bool *request_started
 )
 {
+    int64_t stage_started = esp_timer_get_time();
+    esp_http_client_handle_t client = session ? *session : NULL;
+    if (request_started) *request_started = false;
+    if (session && status_code) *status_code = 0;
+    cloud_http_event_context_t context = {.response = response,
+        .timing = {.method = method, .connect_us = -1, .headers_us = -1,
+                   .first_response_us = -1, .connection_close = -1,
+                   .init_us = -1, .perform_us = -1, .finish_us = -1,
+                   .reused_handle = client != NULL}};
+    context.timing.internal_free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    context.timing.internal_largest_before = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     char timestamp[24] = {0};
     char nonce[40] = {0};
     char signature[160] = {0};
-    ESP_RETURN_ON_ERROR(generate_signed_headers(key, timestamp, sizeof(timestamp), nonce, sizeof(nonce), signature, sizeof(signature)), TAG, "signed headers failed");
+    esp_err_t err = generate_signed_headers(key, timestamp, sizeof(timestamp), nonce, sizeof(nonce), signature, sizeof(signature));
+    context.timing.sign_us = (uint32_t)(esp_timer_get_time() - stage_started);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "signed headers failed: %s", esp_err_to_name(err));
+        stage_started = esp_timer_get_time();
+        goto complete;
+    }
+    stage_started = esp_timer_get_time();
 
-    esp_http_client_config_t config = {
-        .url = url,
-        .method = method,
-        .timeout_ms = timeout_ms,
-        .event_handler = http_event_handler,
-        .user_data = response,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .buffer_size = CLOUD_HTTP_CLIENT_BUFFER_BYTES,
-        .buffer_size_tx = CLOUD_HTTP_CLIENT_BUFFER_BYTES,
-    };
-
-    esp_http_client_handle_t client = esp_http_client_init(&config);
     if (client == NULL) {
-        return ESP_ERR_NO_MEM;
+        esp_http_client_config_t config = {
+            .url = url,
+            .method = method,
+            .timeout_ms = timeout_ms,
+            .event_handler = http_event_handler,
+            .user_data = &context,
+            .crt_bundle_attach = esp_crt_bundle_attach,
+            .buffer_size = CLOUD_HTTP_CLIENT_BUFFER_BYTES,
+            .buffer_size_tx = CLOUD_HTTP_CLIENT_BUFFER_BYTES,
+            .disable_auto_redirect = session != NULL,
+            .max_authorization_retries = session ? -1 : 0,
+        };
+        client = esp_http_client_init(&config);
+        if (client == NULL) {
+            err = ESP_ERR_NO_MEM;
+            context.timing.init_us = (uint32_t)(esp_timer_get_time() - stage_started);
+            goto complete;
+        }
     }
 
-    esp_http_client_set_header(client, "Content-Type", "application/json");
-    esp_http_client_set_header(client, "X-App-Installation-Id", key->installation_id);
-    esp_http_client_set_header(client, "X-Timestamp", timestamp);
-    esp_http_client_set_header(client, "X-Nonce", nonce);
-    esp_http_client_set_header(client, "X-Request-Signature", signature);
+    /* Legacy callers retain their setup policy; scoped controls fail before sending. */
+#define CLOUD_HTTP_CONFIGURE(call) do { \
+    esp_err_t setup_err = (call); \
+    if (session && setup_err != ESP_OK) { err = setup_err; goto setup_failed; } \
+} while (0)
+    if (session) {
+        CLOUD_HTTP_CONFIGURE(esp_http_client_set_url(client, url));
+        CLOUD_HTTP_CONFIGURE(esp_http_client_set_method(client, method));
+        CLOUD_HTTP_CONFIGURE(esp_http_client_set_timeout_ms(client, timeout_ms));
+        CLOUD_HTTP_CONFIGURE(esp_http_client_set_user_data(client, &context));
+        err = esp_http_client_set_post_field(client, NULL, 0);
+        if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) goto setup_failed;
+        /* This IDF checks allocation for new headers, not replacement values. */
+        static const char *request_headers[] = {"X-App-Installation-Id", "X-Timestamp",
+            "X-Nonce", "X-Request-Signature", "Authorization"};
+        for (unsigned i = 0; i < sizeof(request_headers) / sizeof(request_headers[0]); ++i) {
+            err = esp_http_client_delete_header(client, request_headers[i]);
+            if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) goto setup_failed;
+        }
+    }
+    CLOUD_HTTP_CONFIGURE(esp_http_client_set_header(client, "Content-Type", "application/json"));
+    CLOUD_HTTP_CONFIGURE(esp_http_client_set_header(client, "X-App-Installation-Id", key->installation_id));
+    CLOUD_HTTP_CONFIGURE(esp_http_client_set_header(client, "X-Timestamp", timestamp));
+    CLOUD_HTTP_CONFIGURE(esp_http_client_set_header(client, "X-Nonce", nonce));
+    CLOUD_HTTP_CONFIGURE(esp_http_client_set_header(client, "X-Request-Signature", signature));
     if (access_token != NULL && access_token[0] != '\0') {
         char auth_header[HUB_CONFIG_MAX_CLOUD_TOKEN_LEN + 16] = {0};
         snprintf(auth_header, sizeof(auth_header), "Bearer %s", access_token);
-        esp_http_client_set_header(client, "Authorization", auth_header);
+        CLOUD_HTTP_CONFIGURE(esp_http_client_set_header(client, "Authorization", auth_header));
+    } else if (session) {
+        err = esp_http_client_delete_header(client, "Authorization");
+        if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) goto setup_failed;
     }
     if (body != NULL) {
-        esp_http_client_set_post_field(client, body, strlen(body));
+        CLOUD_HTTP_CONFIGURE(esp_http_client_set_post_field(client, body, strlen(body)));
     }
+#undef CLOUD_HTTP_CONFIGURE
 
-    esp_err_t err = esp_http_client_perform(client);
+    context.timing.init_us = (uint32_t)(esp_timer_get_time() - stage_started);
+    int previous_status = session ? esp_http_client_get_status_code(client) : 0;
+    context.perform_started_us = esp_timer_get_time();
+    if (request_started) *request_started = true;
+    err = esp_http_client_perform(client);
+    context.timing.perform_us = (uint32_t)(esp_timer_get_time() - context.perform_started_us);
+    stage_started = esp_timer_get_time();
     int64_t expected_bytes = esp_http_client_get_content_length(client);
     bool chunked = esp_http_client_is_chunked_response(client);
-    if (status_code != NULL) {
-        *status_code = esp_http_client_get_status_code(client);
-    }
+    int current_status = esp_http_client_get_status_code(client);
+    /* IDF leaves the preceding GET status intact until fetch_headers starts. */
+    if (session && err != ESP_OK && context.timing.first_response_us < 0
+        && previous_status > 0 && current_status == previous_status) current_status = 0;
+    if (session && current_status < 0) current_status = 0;
+    if (status_code != NULL) *status_code = current_status;
+    context.timing.status = current_status;
     if (err == ESP_OK) {
         err = hub_http_response_finish(response, expected_bytes, chunked);
     }
     if (err == ESP_OK) {
         err = inflate_http_response_if_needed(response);
     }
-    esp_http_client_cleanup(client);
+    if (err == ESP_OK && access_token != NULL && access_token[0] != '\0') {
+        record_cloud_policy_response(current_status, response);
+    }
+    goto complete;
+setup_failed:
+    context.timing.init_us = (uint32_t)(esp_timer_get_time() - stage_started);
+    stage_started = esp_timer_get_time();
+complete:
+    if (client != NULL) {
+        /* A retained client must not keep this stack context or a borrowed body. */
+        if (session) {
+            (void)esp_http_client_set_post_field(client, NULL, 0);
+            (void)esp_http_client_set_user_data(client, NULL);
+        }
+        if (session == NULL || err != ESP_OK) {
+            esp_http_client_cleanup(client);
+            client = NULL;
+        }
+        context.timing.finish_us = (uint32_t)(esp_timer_get_time() - stage_started);
+    }
+    if (session) *session = client;
+    context.timing.error = err;
+    context.timing.response_bytes = response ? response->len : 0;
+    if (cloud_timing_owned()) {
+        unsigned index = command_timing.http_count++;
+        if (index < CLOUD_TIMING_HTTP_CAPACITY) command_timing.http[index] = context.timing;
+    }
     return err;
+}
+
+static void cloud_http_session_cleanup(esp_http_client_handle_t *session)
+{
+    if (*session == NULL) return;
+    esp_http_client_cleanup(*session);
+    *session = NULL;
 }
 
 static esp_err_t cloud_http_request_no_retry(
@@ -1207,7 +1490,9 @@ static esp_err_t cloud_http_request_no_retry(
     const char *body,
     http_response_t *response,
     int *status_code,
-    int timeout_ms
+    int timeout_ms,
+    esp_http_client_handle_t *session,
+    bool *request_started
 )
 {
     if (status_code != NULL) {
@@ -1224,7 +1509,9 @@ static esp_err_t cloud_http_request_no_retry(
         body,
         response,
         status_code,
-        timeout_ms
+        timeout_ms,
+        session,
+        request_started
     );
 }
 
@@ -1261,7 +1548,7 @@ static esp_err_t cloud_http_request(
             body,
             response,
             &attempt_status,
-            CLOUD_READONLY_HTTP_TIMEOUT_MS
+            CLOUD_READONLY_HTTP_TIMEOUT_MS, NULL, NULL
         );
         if (status_code != NULL) {
             *status_code = attempt_status;
@@ -1305,7 +1592,7 @@ static esp_err_t cloud_readonly_http_request(
         body,
         response,
         status_code,
-        timeout_ms
+        timeout_ms, NULL, NULL
     );
 }
 
@@ -1395,7 +1682,7 @@ static esp_err_t cloud_refresh_http_request(
             body,
             response,
             &attempt_status,
-            CLOUD_READONLY_HTTP_TIMEOUT_MS
+            CLOUD_READONLY_HTTP_TIMEOUT_MS, NULL, NULL
         );
         if (status_code != NULL) {
             *status_code = attempt_status;
@@ -1430,13 +1717,20 @@ static esp_err_t parse_tokens(const char *json, cloud_tokens_t *tokens)
 static esp_err_t cloud_sign_in(const hub_cloud_settings_t *settings, const installation_key_t *key, cloud_tokens_t *tokens)
 {
     char url[128] = {0};
-    char body[256] = {0};
     snprintf(url, sizeof(url), "%s/auth/signin", CUSTOMER_APP_URL);
-    snprintf(body, sizeof(body), "{\"username\":\"%s\",\"password\":\"%s\"}", settings->username, settings->password);
+    cJSON *credentials = cJSON_CreateObject();
+    if (!credentials) return ESP_ERR_NO_MEM;
+    bool encoded = cJSON_AddStringToObject(credentials, "username", settings->username)
+        && cJSON_AddStringToObject(credentials, "password", settings->password);
+    char *body = encoded ? cJSON_PrintUnformatted(credentials) : NULL;
+    cJSON_Delete(credentials);
+    if (!body) return ESP_ERR_NO_MEM;
 
     http_response_t response = {0};
     int status_code = 0;
     esp_err_t err = cloud_http_request(url, HTTP_METHOD_POST, key, NULL, body, &response, &status_code);
+    memset(body, 0, strlen(body));
+    cJSON_free(body);
     if (err == ESP_OK && status_code >= 200 && status_code < 300) {
         err = parse_tokens(response.data, tokens);
         if (err != ESP_OK) {
@@ -1817,7 +2111,8 @@ static hub_cloud_command_attempt_t cloud_execute_url(
     const char *label,
     const char *body,
     const hub_command_deadline_t *deadline,
-    uint32_t reserve_after_ms
+    uint32_t reserve_after_ms,
+    esp_http_client_handle_t *session
 )
 {
     hub_cloud_command_attempt_t attempt = {
@@ -1842,6 +2137,7 @@ static hub_cloud_command_attempt_t cloud_execute_url(
         }
         attempt.http_status = 0;
         hub_http_response_reset(&response);
+        bool performed = false;
         attempt.err = cloud_http_request_no_retry(
             url,
             HTTP_METHOD_POST,
@@ -1850,14 +2146,15 @@ static hub_cloud_command_attempt_t cloud_execute_url(
             body,
             &response,
             &attempt.http_status,
-            request_timeout_ms
+            request_timeout_ms, session, session ? &performed : NULL
         );
+        attempt.complete_empty_412 = attempt.err == ESP_OK && attempt.http_status == 412 && response.len == 0;
         attempt.response_bytes = response.len;
         attempt.first_bytes = http_response_first_bytes(&response);
-        attempt.attempts = connect_attempt + 1;
+        attempt.attempts = connect_attempt + (session && !performed ? 0 : 1);
 
         bool failed_before_request = cloud_command_connect_failed_before_request(&attempt);
-        attempt.request_started = !failed_before_request;
+        attempt.request_started = !failed_before_request && (!session || performed);
         if (!failed_before_request || connect_attempt == max_connect_attempts - 1) {
             break;
         }
@@ -1879,7 +2176,9 @@ static hub_cloud_command_attempt_t cloud_execute_url(
             attempt.err = ESP_ERR_TIMEOUT;
             break;
         }
+        int64_t retry_started = esp_timer_get_time();
         vTaskDelay(pdMS_TO_TICKS(CLOUD_COMMAND_CONNECT_RETRY_DELAY_MS));
+        cloud_timing_add(TIMING_RETRY, retry_started);
     }
     if (attempt.err == ESP_OK && (attempt.http_status < 200 || attempt.http_status >= 300)) {
         ESP_LOGW(TAG, "Cloud command %s returned HTTP %d", label, attempt.http_status);
@@ -1896,7 +2195,8 @@ static hub_cloud_command_attempt_t cloud_execute_command(
     const char *command,
     const char *body,
     const hub_command_deadline_t *deadline,
-    uint32_t reserve_after_ms
+    uint32_t reserve_after_ms,
+    esp_http_client_handle_t *session
 )
 {
     hub_machine_selection_identity_t target = {0};
@@ -1919,7 +2219,7 @@ static hub_cloud_command_attempt_t cloud_execute_command(
         command,
         body,
         deadline,
-        reserve_after_ms
+        reserve_after_ms, session
     );
 }
 
@@ -1996,6 +2296,7 @@ static bool active_command_target(hub_machine_selection_identity_t *target)
 static void update_snapshot_bbw_dose(double dose1, double dose2)
 {
     hub_machine_selection_identity_t target = {0};
+    char mode[sizeof(snapshot.bbw_mode)] = {0};
     if (!active_command_target(&target)) {
         return;
     }
@@ -2007,12 +2308,16 @@ static void update_snapshot_bbw_dose(double dose1, double dose2)
         snapshot.dose1_set = true;
         snapshot.dose2 = dose2;
         snapshot.dose2_set = true;
+        snprintf(mode, sizeof(mode), "%s", snapshot.bbw_mode);
     }
     portEXIT_CRITICAL(&snapshot_lock);
+    if (matches && hub_config_save_bbw_doses(&target, mode, dose1, dose2) != ESP_OK)
+        ESP_LOGW(TAG, "Could not persist confirmed BBW display doses");
 }
 
 static void update_snapshot_bbw_mode(const char *mode)
 {
+    int64_t stage_started = esp_timer_get_time();
     hub_machine_selection_identity_t target = {0};
     if (!active_command_target(&target)) {
         return;
@@ -2028,15 +2333,18 @@ static void update_snapshot_bbw_mode(const char *mode)
     if (hub_config_save_bbw_selection(&target, mode,
             (double)confirmed.tv_sec + confirmed.tv_usec / 1000000.0) != ESP_OK)
         ESP_LOGW(TAG, "Could not persist confirmed BBW display selection");
+    cloud_timing_add(TIMING_LOCAL_SAVE, stage_started);
 }
 
 static hub_cloud_command_attempt_t execute_command_once_with_auth(
     const char *command,
     const char *body,
     const hub_command_deadline_t *deadline,
-    uint32_t reserve_after_ms
+    uint32_t reserve_after_ms,
+    esp_http_client_handle_t *session
 )
 {
+    int64_t stage_started = esp_timer_get_time();
     if (!hub_command_deadline_can_start_step(
             deadline,
             esp_timer_get_time() / 1000,
@@ -2049,11 +2357,13 @@ static hub_cloud_command_attempt_t execute_command_once_with_auth(
     cloud_tokens_t *tokens = calloc(1, sizeof(*tokens));
     if (settings == NULL || installation_key == NULL || tokens == NULL) {
         free_cloud_context(settings, installation_key, tokens);
+        cloud_timing_add(TIMING_WRITE_CONTEXT, stage_started);
         return command_attempt_error(ESP_ERR_NO_MEM);
     }
 
     hub_cloud_command_attempt_t attempt = command_attempt_error(ESP_FAIL);
     attempt.err = load_cloud_context(settings, installation_key, tokens);
+    cloud_timing_add(TIMING_WRITE_CONTEXT, stage_started);
     if (attempt.err == ESP_OK
         && !hub_command_deadline_can_start_step(
             deadline,
@@ -2070,7 +2380,7 @@ static hub_cloud_command_attempt_t execute_command_once_with_auth(
             command,
             body,
             deadline,
-            reserve_after_ms
+            reserve_after_ms, session
         );
     }
     free_cloud_context(settings, installation_key, tokens);
@@ -2081,14 +2391,15 @@ static hub_cloud_command_attempt_t execute_command_with_auth_locked(
     const char *command,
     const char *body,
     const hub_command_deadline_t *deadline,
-    uint32_t reserve_after_ms
+    uint32_t reserve_after_ms,
+    esp_http_client_handle_t *session
 )
 {
     hub_cloud_command_attempt_t attempt = execute_command_once_with_auth(
         command,
         body,
         deadline,
-        reserve_after_ms
+        reserve_after_ms, session
     );
     if (attempt.http_status == 401 || attempt.http_status == 403) {
         invalidate_cached_tokens();
@@ -2130,7 +2441,7 @@ static hub_cloud_command_attempt_t execute_command_with_auth(
         command,
         body,
         deadline,
-        reserve_after_ms
+        reserve_after_ms, NULL
     );
     cloud_command_io_unlock();
     /*
@@ -2202,7 +2513,7 @@ static hub_cloud_command_attempt_t execute_firmware_update_with_auth(void)
                 "machineFirmwareUpdate",
                 NULL,
                 NULL,
-                0
+                0, NULL
             );
         }
     }
@@ -2405,6 +2716,11 @@ static esp_err_t cloud_fetch_json_text(
                 0,
                 0
             );
+            if (lock_err == ESP_ERR_TIMEOUT && attempt + 1 < max_attempts
+                && !hub_command_interactive_pending() && !cloud_command_is_waiting()) {
+                vTaskDelay(pdMS_TO_TICKS(CLOUD_STATISTICS_RETRY_BASE_DELAY_MS * (attempt + 1)));
+                continue;
+            }
             return lock_err;
         }
         esp_err_t err = cloud_readonly_http_request(
@@ -3053,8 +3369,13 @@ static bool select_saved_machine_for_refresh(
 
 static void parse_machine_status(cJSON *output, cloud_snapshot_t *parsed)
 {
-    parsed->connected = strcmp(json_optional_string(output, "status"), "PoweredOn") == 0
-        || strcmp(json_optional_string(output, "status"), "Brewing") == 0;
+    const char *status = json_optional_string(output, "status");
+    const char *mode = json_optional_string(output, "mode");
+    parsed->machine_brewing = strcmp(status, "Brewing") == 0;
+    if (strcmp(mode, "BrewingMode") && strcmp(mode, "StandBy") && strcmp(mode, "Off"))
+        mode = !strcmp(status, "PoweredOn") || parsed->machine_brewing ? "BrewingMode"
+            : !strcmp(status, "StandBy") ? "StandBy" : !strcmp(status, "Off") ? "Off" : "";
+    snprintf(parsed->machine_mode, sizeof(parsed->machine_mode), "%s", mode);
 }
 
 static void parse_coffee_boiler(cJSON *output, cloud_snapshot_t *parsed)
@@ -3073,6 +3394,9 @@ static void parse_coffee_boiler(cJSON *output, cloud_snapshot_t *parsed)
 
 static void parse_steam_level(cJSON *output, cloud_snapshot_t *parsed)
 {
+    const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(output, "enabled");
+    parsed->steam_enabled_set = cJSON_IsBool(enabled);
+    parsed->steam_enabled = cJSON_IsTrue(enabled);
     const char *level = json_optional_string(output, "targetLevel");
     if (strcmp(level, "Level1") == 0) {
         parsed->steam_level = 1;
@@ -3115,14 +3439,19 @@ static void parse_brew_by_weight(cJSON *output, cloud_snapshot_t *parsed)
     cJSON *doses = cJSON_GetObjectItemCaseSensitive(output, "doses");
     cJSON *dose1 = cJSON_GetObjectItemCaseSensitive(doses, "Dose1");
     cJSON *dose2 = cJSON_GetObjectItemCaseSensitive(doses, "Dose2");
+    if (doses != NULL && !cJSON_IsObject(doses)) parsed->bbw_doses_invalid = true;
     double value = 0;
     if (json_number_to_double(dose1, "dose", &value)) {
         parsed->dose1 = value;
         parsed->dose1_set = true;
+    } else if (dose1 != NULL) {
+        parsed->bbw_doses_invalid = true;
     }
     if (json_number_to_double(dose2, "dose", &value)) {
         parsed->dose2 = value;
         parsed->dose2_set = true;
+    } else if (dose2 != NULL) {
+        parsed->bbw_doses_invalid = true;
     }
     cJSON *scale_connected = cJSON_GetObjectItemCaseSensitive(output, "scaleConnected");
     if (cJSON_IsBool(scale_connected)) {
@@ -3234,6 +3563,7 @@ static esp_err_t parse_dashboard_snapshot(
     };
     snprintf(previous_bbw.mode, sizeof(previous_bbw.mode), "%s", previous->bbw_mode);
     parsed->connected = json_optional_bool(root, "connected");
+    parsed->explicitly_offline = cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(root, "connected"));
 
     cJSON *widgets = cJSON_GetObjectItemCaseSensitive(root, "widgets");
     cJSON *widget = NULL;
@@ -3245,9 +3575,11 @@ static esp_err_t parse_dashboard_snapshot(
         }
 
         if (strcmp(code, "CMMachineStatus") == 0) {
+            parse_machine_status(output, parsed);
             // Standby is an operating mode, not loss of the Cloud connection.
             if (!cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(root, "connected")))
-                parse_machine_status(output, parsed);
+                parsed->connected = !strcmp(json_optional_string(output, "status"), "PoweredOn")
+                    || parsed->machine_brewing;
         } else if (strcmp(code, "CMCoffeeBoiler") == 0) {
             parse_coffee_boiler(output, parsed);
         } else if (strcmp(code, "CMSteamBoilerLevel") == 0) {
@@ -3277,6 +3609,7 @@ static esp_err_t parse_dashboard_snapshot(
     struct tm tm = {0};
     gmtime_r(&now, &tm);
     strftime(parsed->last_updated, sizeof(parsed->last_updated), "%Y-%m-%dT%H:%M:%SZ", &tm);
+    parsed->boiler_observed_ms = esp_timer_get_time() / 1000;
     if (parsed->bbw_scale_connected_set || parsed->thing_scale_connected_set) {
         parsed->scale_observed_ms = esp_timer_get_time() / 1000;
     }
@@ -3287,7 +3620,12 @@ static esp_err_t parse_dashboard_snapshot(
 static bool scale_snapshot_fresh(const cloud_snapshot_t *current, int64_t now)
 {
     return current->connected && current->scale_observed_ms > 0
-        && now >= current->scale_observed_ms && now - current->scale_observed_ms < 60000;
+        && now >= current->scale_observed_ms && now - current->scale_observed_ms <
+#ifdef HUB_AMOLED_216
+        300000;
+#else
+        60000;
+#endif
 }
 
 static bool publish_scale_snapshot(const cloud_snapshot_t *observed)
@@ -3316,9 +3654,19 @@ static bool publish_scale_snapshot(const cloud_snapshot_t *observed)
     return matches;
 }
 
-esp_err_t hub_cloud_refresh_scale(void)
+static bool scale_read_deferred(void)
 {
-    if (hub_command_interactive_pending() || cloud_command_is_waiting()) return ESP_ERR_INVALID_STATE;
+    if (hub_command_idle_background_deferred() || cloud_command_is_waiting()) return true;
+#ifdef HUB_GRINDER
+    if (hub_grinder_busy()) return true;
+#endif
+    return false;
+}
+
+esp_err_t hub_cloud_refresh_scale(bool *request_attempted)
+{
+    if (request_attempted) *request_attempted = false;
+    if (scale_read_deferred()) return ESP_ERR_INVALID_STATE;
     hub_machine_selection_identity_t target = {0};
     if (hub_config_get_machine_selection_identity(&target) != ESP_OK) return ESP_ERR_INVALID_STATE;
     ESP_RETURN_ON_ERROR(ensure_refresh_mutex(), TAG, "Scale refresh mutex unavailable");
@@ -3329,24 +3677,27 @@ esp_err_t hub_cloud_refresh_scale(void)
     installation_key_t *key = NULL;
     cloud_tokens_t *tokens = NULL;
     http_response_t response = {0};
+    esp_http_client_handle_t session = NULL;
+    bool attempted = false;
     int status_code = 0;
     int64_t started_us = esp_timer_get_time();
-    if (hub_command_interactive_pending() || cloud_command_is_waiting()) goto cleanup;
+    if (scale_read_deferred()) goto cleanup;
     settings = heap_caps_calloc(1, sizeof(*settings), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     key = heap_caps_calloc(1, sizeof(*key), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     tokens = heap_caps_calloc(1, sizeof(*tokens), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!settings || !key || !tokens) { err = ESP_ERR_NO_MEM; goto cleanup; }
     err = load_cloud_context(settings, key, tokens);
-    if (err != ESP_OK) { (void)hub_cloud_request_refresh(); goto cleanup; }
+    // Optional reads must not accelerate the existing authentication recovery cadence.
+    if (err != ESP_OK) goto cleanup;
     if (!hub_config_machine_selection_matches(&target)) { err = ESP_ERR_INVALID_STATE; goto cleanup; }
-    if (hub_command_interactive_pending() || cloud_command_is_waiting()) { err = ESP_ERR_INVALID_STATE; goto cleanup; }
+    if (scale_read_deferred()) { err = ESP_ERR_INVALID_STATE; goto cleanup; }
     if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)
         < CLOUD_READONLY_MIN_INTERNAL_BLOCK_BYTES) { err = ESP_ERR_NO_MEM; goto cleanup; }
     char url[160];
     snprintf(url, sizeof(url), "%s/things/%s/dashboard", CUSTOMER_APP_URL, target.serial_number);
     // One GET, no retries or discovery; keep the shared TLS path available for controls.
     err = cloud_http_request_no_retry(url, HTTP_METHOD_GET, key, tokens->access_token,
-                                    NULL, &response, &status_code, CLOUD_READONLY_HTTP_TIMEOUT_MS);
+                                    NULL, &response, &status_code, CLOUD_READONLY_HTTP_TIMEOUT_MS, &session, &attempted);
     if (status_code == 401 || status_code == 403) {
         invalidate_cached_tokens();
         (void)hub_cloud_request_refresh();
@@ -3360,11 +3711,14 @@ esp_err_t hub_cloud_refresh_scale(void)
         if (err == ESP_OK && !publish_scale_snapshot(&observed)) err = ESP_ERR_INVALID_STATE;
     }
 cleanup:
+    cloud_http_session_cleanup(&session);
     record_readonly_http_diag(READONLY_DIAG_DASHBOARD, err, status_code,
         (int)((esp_timer_get_time() - started_us) / 1000), response.len, http_response_first_bytes(&response));
     hub_http_response_reset(&response);
     free_cloud_context(settings, key, tokens);
-    cloud_readonly_io_unlock();
+    if (request_attempted) *request_attempted = attempted;
+    if (attempted) cloud_readonly_io_unlock();
+    else xSemaphoreGive(refresh_mutex);
     return err;
 }
 
@@ -3412,6 +3766,9 @@ static esp_err_t cloud_fetch_dashboard(
             snapshot = parsed;
             cached_snapshot = true;
             portEXIT_CRITICAL(&snapshot_lock);
+            if (parsed.dose1_set && parsed.dose2_set
+                    && hub_config_save_bbw_doses(target, parsed.bbw_mode, parsed.dose1, parsed.dose2) != ESP_OK)
+                ESP_LOGW(TAG, "Could not persist observed BBW display doses");
             snprintf(machine_serial, sizeof(machine_serial), "%s", selection->serial_number);
             snprintf(
                 machine_name,
@@ -3441,19 +3798,10 @@ static esp_err_t cloud_fetch_dashboard(
 
 esp_err_t hub_cloud_refresh(void)
 {
-    if (hub_command_interactive_pending()) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    ESP_RETURN_ON_ERROR(ensure_refresh_mutex(), TAG, "Cloud refresh mutex unavailable");
-    if (hub_command_interactive_pending()) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (xSemaphoreTake(refresh_mutex, 0) != pdTRUE) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (hub_command_interactive_pending()) {
-        xSemaphoreGive(refresh_mutex);
-        return ESP_ERR_INVALID_STATE;
+    esp_err_t lock_err = cloud_readonly_io_lock();
+    if (lock_err != ESP_OK) {
+        // Wait for brief grinder IO; preserve the keeper ticket if no refresh could start.
+        return lock_err == ESP_ERR_TIMEOUT ? ESP_ERR_INVALID_STATE : lock_err;
     }
     set_refresh_running(true);
 
@@ -3636,9 +3984,8 @@ cleanup:
         memset(tokens, 0, sizeof(*tokens));
         free(tokens);
     }
-    mark_cloud_io_completed();
     set_refresh_running(false);
-    xSemaphoreGive(refresh_mutex);
+    cloud_readonly_io_unlock();
     return result;
 }
 
@@ -3664,6 +4011,29 @@ static bool cached_snapshot_matches_selection(void)
     return snapshot_matches_selection(&candidate, has_cached_snapshot);
 }
 
+#ifdef HUB_AMOLED_216
+static bool snapshot_boiler_warmup_pending(const cloud_snapshot_t *current)
+{
+    time_t now = time(NULL);
+    if (now < 1577836800 || strlen(current->last_updated) != 20) return false;
+    struct tm utc = {0};
+    char stamp[32],limit[32];
+    gmtime_r(&now, &utc);
+    strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    now += 86400;
+    gmtime_r(&now, &utc);
+    strftime(limit, sizeof(limit), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    if (strcmp(current->last_updated, stamp) > 0) return false;
+    const char *ready[] = {current->coffee_boiler_ready_time, current->steam_boiler_ready_time};
+    for (size_t i = 0; i < 2; ++i) {
+        // Keep observing until a successful snapshot also covers the predicted finish.
+        if (strlen(ready[i]) == 20 && strcmp(ready[i], current->last_updated) > 0
+            && strcmp(ready[i], limit) <= 0) return true;
+    }
+    return false;
+}
+#endif
+
 void hub_cloud_get_snapshot_status(hub_cloud_snapshot_status_t *out)
 {
     if (out == NULL) {
@@ -3685,10 +4055,32 @@ void hub_cloud_get_snapshot_status(hub_cloud_snapshot_status_t *out)
     out->has_complete_bbw = has_complete_bbw;
     out->is_ready = snapshot_usable && current.connected && has_complete_bbw;
     out->refresh_pending = cloud_refresh_pending_snapshot();
+#ifdef HUB_AMOLED_216
+    out->boiler_warmup_pending = snapshot_usable && current.connected
+        && snapshot_boiler_warmup_pending(&current);
+#endif
     out->last_refresh_ms = last_refresh_ms;
     out->scale_observed_ms = snapshot_usable ? current.scale_observed_ms : 0;
+    out->boiler_observed_ms = snapshot_usable ? current.boiler_observed_ms : 0;
+    out->steam_enabled_known = snapshot_usable && current.steam_enabled_set;
+    out->steam_enabled = current.steam_enabled;
+    out->machine_powered_on = snapshot_usable && !strcmp(current.machine_mode, "BrewingMode");
+    out->machine_brewing = snapshot_usable && current.machine_brewing;
     out->dose1 = current.dose1;
     out->dose2 = current.dose2;
+}
+
+bool hub_cloud_has_fresh_scale_battery(void)
+{
+    cloud_snapshot_t current = {0};
+    bool cached = false;
+    copy_snapshot(&current, &cached);
+    bool online = current.bbw_scale_connected_set ? current.bbw_scale_connected
+        : current.thing_scale_connected_set && current.thing_scale_connected;
+    return snapshot_matches_selection(&current, cached)
+        && scale_snapshot_fresh(&current, esp_timer_get_time() / 1000) && online
+        && current.scale_battery_level_set && isfinite(current.scale_battery_level)
+        && current.scale_battery_level >= 0 && current.scale_battery_level <= 100;
 }
 
 bool hub_cloud_controls_available(void)
@@ -3715,7 +4107,9 @@ static esp_err_t ensure_cloud_controls_ready(void)
 
 static esp_err_t ensure_cloud_controls_ready_or_fail(hub_cloud_command_result_t *result, int64_t started_us)
 {
+    int64_t stage_started = esp_timer_get_time();
     esp_err_t ready_err = ensure_cloud_controls_ready();
+    cloud_timing_add(TIMING_READY, stage_started);
     if (ready_err != ESP_OK) {
         set_command_result(result, false, started_us, "Cloud control is unavailable. Refresh Cloud diagnostics first.");
     }
@@ -3899,18 +4293,18 @@ esp_err_t hub_cloud_statistics_json_alloc_for_serial(
     }
 
     if (statistics_missing_required_trend(coffees, flushes)) {
-        cJSON_Delete(counter);
-        cJSON_Delete(recent);
-        cJSON_Delete(trend);
-        cJSON_Delete(coffees);
-        cJSON_Delete(flushes);
-        err = trend_err != ESP_OK ? trend_err : ESP_ERR_INVALID_RESPONSE;
-        ESP_LOGW(
-            TAG,
-            "Cloud statistics returned no complete coffee/flush trend: %s",
-            esp_err_to_name(err)
-        );
-        goto cleanup;
+        trend_err = trend_err != ESP_OK ? trend_err : ESP_ERR_INVALID_RESPONSE;
+        if (!statistics_array_has_rows(recent)) {
+            cJSON_Delete(counter);
+            cJSON_Delete(recent);
+            cJSON_Delete(trend);
+            cJSON_Delete(coffees);
+            cJSON_Delete(flushes);
+            err = trend_err;
+            goto cleanup;
+        }
+        // A missing chart must not discard successfully read coffee history.
+        ESP_LOGW(TAG, "Cloud history available without trend: %s", esp_err_to_name(trend_err));
     }
 
     add_counter_number_or_null(
@@ -4154,9 +4548,13 @@ cleanup:
 static esp_err_t read_control_snapshot_locked(
     const hub_command_deadline_t *deadline,
     uint32_t reserve_after_ms,
-    cloud_snapshot_t *out
+    cloud_snapshot_t *out,
+    esp_http_client_handle_t *session,
+    bool retry_empty_412,
+    bool *complete_empty_412
 )
 {
+    if (complete_empty_412) *complete_empty_412 = false;
     int64_t started_us = esp_timer_get_time();
     hub_machine_selection_identity_t target = {0};
     if (out == NULL || !active_command_target(&target)
@@ -4177,6 +4575,7 @@ static esp_err_t read_control_snapshot_locked(
     );
     if (settings == NULL || key == NULL || tokens == NULL) {
         free_cloud_context(settings, key, tokens);
+        cloud_timing_add(TIMING_READ_CONTEXT, started_us);
         record_readonly_http_diag(READONLY_DIAG_DASHBOARD, ESP_ERR_NO_MEM, 0,
                                   (int)((esp_timer_get_time() - started_us) / 1000), 0, 0);
         return ESP_ERR_NO_MEM;
@@ -4184,6 +4583,7 @@ static esp_err_t read_control_snapshot_locked(
     http_response_t response = {0};
     int status_code = 0;
     esp_err_t err = load_cloud_context(settings, key, tokens);
+    cloud_timing_add(TIMING_READ_CONTEXT, started_us);
     if (err == ESP_OK && !hub_config_machine_selection_matches(&target)) {
         err = ESP_ERR_INVALID_STATE;
     }
@@ -4199,17 +4599,24 @@ static esp_err_t read_control_snapshot_locked(
             snprintf(url, sizeof(url), "%s/things/%s/dashboard", CUSTOMER_APP_URL, target.serial_number);
             err = cloud_http_request_no_retry(
                 url, HTTP_METHOD_GET, key, tokens->access_token, NULL,
-                &response, &status_code, timeout_ms
+                &response, &status_code, timeout_ms, session, NULL
             );
         }
-        if (attempt || !cloud_http_retryable_error(err) ||
-            !hub_command_deadline_can_start_step(deadline, esp_timer_get_time() / 1000 + 250,
+        bool empty_412 = retry_empty_412 && err == ESP_OK && status_code == 412 && response.len == 0;
+        const unsigned delay_ms = empty_412 ? 750 : 250;
+        if (attempt || (!empty_412 && !cloud_http_retryable_error(err)) ||
+            !hub_command_deadline_can_start_step(deadline, esp_timer_get_time() / 1000 + delay_ms,
                 reserve_after_ms + 2 * HUB_COMMAND_DEADLINE_CLOUD_MIN_START_RESERVE_MS)) break;
-        // Retry only the fresh GET; no business command has been sent yet.
+        // Repeat the read only. A 412 carrying a vendor error is returned to the caller.
         hub_http_response_reset(&response);
-        vTaskDelay(pdMS_TO_TICKS(250));
-        err = hub_config_machine_selection_matches(&target) ? ESP_OK : ESP_ERR_INVALID_STATE;
+        int64_t retry_started = esp_timer_get_time();
+        vTaskDelay(pdMS_TO_TICKS(delay_ms));
+        cloud_timing_add(TIMING_RETRY, retry_started);
+        err = hub_config_machine_selection_matches(&target) && hub_command_side_effect_allowed()
+            ? ESP_OK : ESP_ERR_INVALID_STATE;
     }
+    int64_t parse_started = esp_timer_get_time();
+    if (complete_empty_412) *complete_empty_412 = err == ESP_OK && status_code == 412 && response.len == 0;
     if (status_code == 401 || status_code == 403) {
         invalidate_cached_tokens();
     }
@@ -4235,6 +4642,7 @@ static esp_err_t read_control_snapshot_locked(
         err = ESP_ERR_INVALID_STATE;
     }
     if (err == ESP_OK) (void)publish_scale_snapshot(out);
+    cloud_timing_add(TIMING_READ_PARSE, parse_started);
     record_readonly_http_diag(
         READONLY_DIAG_DASHBOARD, err, status_code,
         (int)((esp_timer_get_time() - started_us) / 1000), response.len, 0
@@ -4250,6 +4658,20 @@ static bool control_decimal_value_is_valid(double value, double maximum)
 {
     return isfinite(value) && value >= 0.0 && value <= maximum
         && fabs(value * 10.0 - round(value * 10.0)) <= 1e-6;
+}
+
+static void restore_offline_bbw_doses(cloud_snapshot_t *current)
+{
+    // Manual preselection may use the same machine's history after a fresh offline response.
+    if (current->connected || !current->explicitly_offline || current->bbw_doses_invalid || hub_command_requires_online_machine()
+            || (current->dose1_set && current->dose2_set)) return;
+    hub_machine_selection_identity_t target = {0};
+    hub_bbw_doses_t remembered = {0};
+    if (!active_command_target(&target) || current->selection_generation != target.generation
+            || strcmp(current->serial_number, target.serial_number)
+            || hub_config_get_bbw_doses(&target, &remembered) != ESP_OK) return;
+    if (!current->dose1_set) { current->dose1 = remembered.dose1; current->dose1_set = true; }
+    if (!current->dose2_set) { current->dose2 = remembered.dose2; current->dose2_set = true; }
 }
 
 esp_err_t hub_cloud_set_bbw_dose(const char *dose, int grams, hub_cloud_command_result_t *result)
@@ -4294,9 +4716,11 @@ esp_err_t hub_cloud_set_bbw_dose_with_deadline(
         set_command_result(result, false, started_us, "Cloud command is busy or its deadline expired.");
         return lock_err;
     }
+    esp_http_client_handle_t session = NULL;
     cloud_snapshot_t current_snapshot = {0};
-    esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current_snapshot);
+    esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current_snapshot, &session, true, NULL);
     if (read_err != ESP_OK) {
+        cloud_http_session_cleanup(&session);
         cloud_command_io_unlock();
         char message[128] = {0};
         snprintf(message, sizeof(message), "Cloud dose read failed (%s); no dose command sent.", esp_err_to_name(read_err));
@@ -4306,6 +4730,7 @@ esp_err_t hub_cloud_set_bbw_dose_with_deadline(
     if (!current_snapshot.dose1_set || !current_snapshot.dose2_set
         || !control_decimal_value_is_valid(current_snapshot.dose1, 200.0)
         || !control_decimal_value_is_valid(current_snapshot.dose2, 200.0)) {
+        cloud_http_session_cleanup(&session);
         cloud_command_io_unlock();
         set_command_result(result, false, started_us, "Cloud dose fields are missing or invalid; no dose command sent.");
         return ESP_ERR_INVALID_STATE;
@@ -4325,8 +4750,9 @@ esp_err_t hub_cloud_set_bbw_dose_with_deadline(
         "CoffeeMachineBrewByWeightSettingDoses",
         body,
         deadline,
-        reserve_after_ms
+        reserve_after_ms, &session
     );
+    cloud_http_session_cleanup(&session);
     cloud_command_io_unlock();
     schedule_command_auth_recovery(&attempt);
     set_command_attempt(result, &attempt);
@@ -4350,6 +4776,196 @@ static bool bbw_mode_is_valid(const char *mode)
         || strcmp(mode, "Dose1") == 0
         || strcmp(mode, "Dose2") == 0
         || strcmp(mode, "PulsesType") == 0;
+}
+
+static bool publish_control_bbw_snapshot(const cloud_snapshot_t *observed)
+{
+    hub_machine_selection_identity_t target = {0};
+    if (!active_command_target(&target)
+        || observed->selection_generation != target.generation
+        || strcmp(observed->serial_number, target.serial_number)) return false;
+    portENTER_CRITICAL(&snapshot_lock);
+    bool matches = snapshot.selection_generation == target.generation
+        && !strcmp(snapshot.serial_number, target.serial_number);
+    if (matches) {
+        snapshot.dose1 = observed->dose1; snapshot.dose1_set = true;
+        snapshot.dose2 = observed->dose2; snapshot.dose2_set = true;
+        if (bbw_mode_is_valid(observed->bbw_mode))
+            snprintf(snapshot.bbw_mode, sizeof(snapshot.bbw_mode), "%s", observed->bbw_mode);
+    }
+    portEXIT_CRITICAL(&snapshot_lock);
+    // A fresh read repairs the cached routing inputs, not a previous command's outcome or full-snapshot age.
+    return matches;
+}
+
+static bool bbw_readback_matches(const hub_cloud_command_attempt_t *attempt, const cloud_snapshot_t *before,
+    const char *mode, double dose1, const hub_command_deadline_t *deadline, uint32_t reserve_ms,
+    esp_http_client_handle_t *session, bool *recipe_retryable)
+{
+    if (!attempt->complete_empty_412 || !hub_command_side_effect_allowed()) return false;
+    cloud_snapshot_t observed = {0};
+    bool read_rejected = false;
+    esp_err_t err = read_control_snapshot_locked(deadline, reserve_ms, &observed, session, false, &read_rejected);
+    if (!hub_command_side_effect_allowed()) return false;
+    bool recipe = hub_command_requires_online_machine();
+    if (err != ESP_OK) {
+        *recipe_retryable = recipe && read_rejected;
+        return false;
+    }
+    if (!observed.connected || observed.machine_brewing || observed.bbw_doses_invalid ||
+        !observed.dose1_set || !observed.dose2_set || observed.dose2 != before->dose2 ||
+        (observed.dose1 != before->dose1 && observed.dose1 != dose1)) return false;
+    if (strcmp(observed.bbw_mode, mode) || observed.dose1 != dose1) {
+        *recipe_retryable = recipe;
+        return false;
+    }
+    return hub_command_deadline_can_start_step(deadline, esp_timer_get_time() / 1000, 0)
+        && publish_control_bbw_snapshot(&observed);
+}
+
+static esp_err_t select_bbw_mode_locked(const cloud_snapshot_t *current, const char *mode,
+    const hub_command_deadline_t *deadline, uint32_t reserve_ms, esp_http_client_handle_t *session,
+    int64_t started_us, hub_cloud_command_result_t *result, hub_cloud_command_attempt_t *attempt)
+{
+    if (!hub_command_side_effect_allowed()) {
+        set_command_result(result, false, started_us, "Weight selection is no longer current.");
+        return ESP_ERR_INVALID_STATE;
+    }
+    // Only the raw, online dashboard can establish that this selection is already active.
+    bool confirmed = current->connected && !current->bbw_doses_invalid && !strcmp(current->bbw_mode, mode);
+    if (confirmed && !hub_command_deadline_can_start_step(deadline, esp_timer_get_time() / 1000, 0)) {
+        set_command_result(result, false, started_us, "Weight selection deadline expired.");
+        return ESP_ERR_TIMEOUT;
+    }
+    if (!confirmed) {
+        char body[48];
+        snprintf(body, sizeof(body), "{\"mode\":\"%s\"}", mode);
+        *attempt = execute_command_with_auth_locked("CoffeeMachineBrewByWeightChangeMode", body,
+            deadline, reserve_ms, session);
+        set_command_attempt(result, attempt);
+        if (attempt->err != ESP_OK) {
+            confirmed = current->connected && bbw_readback_matches(attempt, current, mode, current->dose1,
+                deadline, reserve_ms, session, &result->recipe_retryable);
+            if (!confirmed) {
+                char message[128];
+                cloud_command_failure_message(message, sizeof(message), "Brew-by-Weight mode", attempt->err, attempt);
+                set_command_result(result, false, started_us, message);
+                return attempt->err;
+            }
+        }
+    }
+    update_snapshot_bbw_mode(mode);
+    set_command_result(result, true, started_us, confirmed ? "Cloud dashboard confirms the selected dose."
+        : "Brew-by-Weight mode sent through ESP32-S3 Cloud; local state updated.");
+    return ESP_OK;
+}
+
+esp_err_t hub_cloud_set_quick_weight_with_deadline(
+    int grams,
+    bool require_no_stored_match,
+    const hub_command_deadline_t *deadline,
+    hub_cloud_command_result_t *mode_result,
+    hub_cloud_command_result_t *dose_result
+)
+{
+    if (!mode_result || !dose_result) return ESP_ERR_INVALID_ARG;
+    memset(mode_result, 0, sizeof(*mode_result));
+    memset(dose_result, 0, sizeof(*dose_result));
+    int64_t started_us = esp_timer_get_time();
+    if (grams < 0 || grams > 200) {
+        set_command_result(mode_result, false, started_us, "Invalid quick-weight target.");
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = ensure_cloud_controls_ready_or_fail(mode_result, started_us);
+    if (err != ESP_OK) return err;
+    const bool recipe = hub_command_requires_online_machine();
+    const uint32_t dose_reserve = HUB_COMMAND_DEADLINE_QUICK_WEIGHT_DOSE_RESERVE_MS;
+    const uint32_t read_reserve = recipe ? 0 : dose_reserve;
+    err = cloud_command_io_lock(deadline, read_reserve);
+    if (err != ESP_OK) {
+        set_command_result(mode_result, false, started_us, "Cloud command is busy or its deadline expired.");
+        return err;
+    }
+    esp_http_client_handle_t session = NULL;
+    cloud_snapshot_t current = {0};
+    hub_cloud_command_attempt_t attempt = {0};
+    err = read_control_snapshot_locked(deadline, read_reserve, &current, &session, !recipe,
+        recipe ? &mode_result->recipe_retryable : NULL);
+    if (err != ESP_OK) {
+        set_command_result(mode_result, false, started_us, "Cloud preset read failed; no command sent.");
+        goto cleanup;
+    }
+    restore_offline_bbw_doses(&current);
+    if (recipe && current.machine_brewing) {
+        err = ESP_ERR_INVALID_STATE;
+        set_command_result(mode_result, false, started_us, "Extraction has started.");
+        goto cleanup;
+    }
+    if (recipe && !current.connected) {
+        err = ESP_ERR_INVALID_STATE;
+        set_command_result(mode_result, false, started_us, "Coffee machine is offline; no automatic weight command sent.");
+        goto cleanup;
+    }
+    if (current.bbw_doses_invalid || !current.dose1_set || !current.dose2_set
+        || !control_decimal_value_is_valid(current.dose1, 200.0)
+        || !control_decimal_value_is_valid(current.dose2, 200.0)) {
+        err = ESP_ERR_INVALID_STATE;
+        set_command_result(mode_result, false, started_us, "Cloud dose fields are missing or invalid; no command sent.");
+        goto cleanup;
+    }
+    if (!publish_control_bbw_snapshot(&current)) {
+        err = ESP_ERR_INVALID_STATE;
+        set_command_result(mode_result, false, started_us, "Machine selection changed; no command sent.");
+        goto cleanup;
+    }
+    const bool stored = current.dose1 == grams || current.dose2 == grams;
+    if (require_no_stored_match && stored) {
+        err = ESP_ERR_INVALID_STATE;
+        mode_result->preset_changed = true;
+        set_command_result(mode_result, false, started_us, "Stored doses changed or are unavailable; no command sent.");
+        goto cleanup;
+    }
+    const bool use_stored = recipe && stored;
+    const bool use_dose2 = use_stored && current.dose2 == grams
+        && (current.dose1 != grams || !strcmp(current.bbw_mode, "Dose2"));
+    const char *mode = use_dose2 ? "Dose2" : "Dose1";
+    err = select_bbw_mode_locked(&current, mode, deadline, use_stored ? 0 : dose_reserve,
+        &session, started_us, mode_result, &attempt);
+    if (err != ESP_OK) goto cleanup;
+    if (use_stored) {
+        set_command_result(dose_result, true, esp_timer_get_time(), "Requested weight is already stored.");
+        goto cleanup;
+    }
+
+    int64_t dose_started_us = esp_timer_get_time();
+    if (!hub_command_deadline_can_start_step(deadline, dose_started_us / 1000, dose_reserve)) {
+        err = ESP_ERR_TIMEOUT;
+        set_command_result(dose_result, false, dose_started_us, "Command deadline cannot admit the Dose1 step.");
+        goto cleanup;
+    }
+    char body[96];
+    snprintf(body, sizeof(body), "{\"doses\":{\"Dose1\":%.1f,\"Dose2\":%.1f}}", (double)grams, current.dose2);
+    attempt = execute_command_with_auth_locked("CoffeeMachineBrewByWeightSettingDoses",
+        body, deadline, 0, &session);
+    set_command_attempt(dose_result, &attempt);
+    err = attempt.err;
+    bool confirmed = current.connected && bbw_readback_matches(&attempt, &current, mode, grams,
+        deadline, 0, &session, &dose_result->recipe_retryable);
+    if (confirmed) err = ESP_OK;
+    if (err != ESP_OK) {
+        char message[128];
+        cloud_command_failure_message(message, sizeof(message), "Brew-by-Weight", err, &attempt);
+        set_command_result(dose_result, false, dose_started_us, message);
+        goto cleanup;
+    }
+    update_snapshot_bbw_dose(grams, current.dose2);
+    set_command_result(dose_result, true, dose_started_us, confirmed ? "Cloud dashboard confirms the requested weight."
+        : "Brew-by-Weight dose sent through ESP32-S3 Cloud; local state updated.");
+cleanup:
+    cloud_http_session_cleanup(&session);
+    cloud_command_io_unlock();
+    if (attempt.err != ESP_OK) schedule_command_auth_recovery(&attempt);
+    return err;
 }
 
 static bool steam_level_is_valid(int level)
@@ -4425,6 +5041,7 @@ esp_err_t hub_cloud_set_bbw_mode_checked_with_deadline(
         return ready_err;
     }
 
+    esp_http_client_handle_t session = NULL;
     if (guarded) {
         esp_err_t lock_err = cloud_command_io_lock(deadline, reserve_after_ms);
         if (lock_err != ESP_OK) {
@@ -4432,23 +5049,27 @@ esp_err_t hub_cloud_set_bbw_mode_checked_with_deadline(
             return lock_err;
         }
         cloud_snapshot_t current = {0};
-        esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current);
+        esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current, &session, true, NULL);
         if (read_err != ESP_OK) {
+            cloud_http_session_cleanup(&session);
             cloud_command_io_unlock();
             char message[128] = {0};
             snprintf(message, sizeof(message), "Cloud preset read failed (%s); no command sent.", esp_err_to_name(read_err));
             set_command_result(result, false, started_us, message);
             return read_err;
         }
+        restore_offline_bbw_doses(&current);
         if (hub_command_requires_online_machine() && !current.connected) {
+            cloud_http_session_cleanup(&session);
             cloud_command_io_unlock();
             set_command_result(result, false, started_us, "Coffee machine is offline; no automatic weight command sent.");
             return ESP_ERR_INVALID_STATE;
         }
-        const bool complete = current.dose1_set && current.dose2_set
+        const bool complete = !current.bbw_doses_invalid && current.dose1_set && current.dose2_set
             && control_decimal_value_is_valid(current.dose1, 200.0)
             && control_decimal_value_is_valid(current.dose2, 200.0);
         if (!complete) {
+            cloud_http_session_cleanup(&session);
             cloud_command_io_unlock();
             char message[160] = {0};
             snprintf(message, sizeof(message),
@@ -4458,26 +5079,35 @@ esp_err_t hub_cloud_set_bbw_mode_checked_with_deadline(
             set_command_result(result, false, started_us, message);
             return ESP_ERR_INVALID_STATE;
         }
+        if (!publish_control_bbw_snapshot(&current)) {
+            cloud_http_session_cleanup(&session);
+            cloud_command_io_unlock();
+            set_command_result(result, false, started_us, "Machine selection changed; no command sent.");
+            return ESP_ERR_INVALID_STATE;
+        }
         const bool matches = require_no_stored_match
             ? current.dose1 != preset_grams && current.dose2 != preset_grams
             : (strcmp(mode, "Dose1") == 0 ? current.dose1 : current.dose2) == preset_grams;
         if (!matches) {
+            cloud_http_session_cleanup(&session);
             cloud_command_io_unlock();
             result->preset_changed = true;
             set_command_result(result, false, started_us, "Stored doses changed or are unavailable; no command sent.");
             return ESP_ERR_INVALID_STATE;
         }
+        hub_cloud_command_attempt_t attempt = {0};
+        esp_err_t err = select_bbw_mode_locked(&current, mode, deadline, reserve_after_ms, &session,
+            started_us, result, &attempt);
+        cloud_http_session_cleanup(&session);
+        cloud_command_io_unlock();
+        if (attempt.err != ESP_OK) schedule_command_auth_recovery(&attempt);
+        return err;
     }
 
     char body[48] = {0};
     snprintf(body, sizeof(body), "{\"mode\":\"%s\"}", mode);
-    hub_cloud_command_attempt_t attempt = guarded
-        ? execute_command_with_auth_locked("CoffeeMachineBrewByWeightChangeMode", body, deadline, reserve_after_ms)
-        : execute_setting_command_with_auth("CoffeeMachineBrewByWeightChangeMode", body, deadline, reserve_after_ms);
-    if (guarded) {
-        cloud_command_io_unlock();
-        schedule_command_auth_recovery(&attempt);
-    }
+    hub_cloud_command_attempt_t attempt = execute_setting_command_with_auth(
+        "CoffeeMachineBrewByWeightChangeMode", body, deadline, reserve_after_ms);
     set_command_attempt(result, &attempt);
     esp_err_t err = attempt.err;
     if (err != ESP_OK) {
@@ -4823,6 +5453,7 @@ esp_err_t hub_cloud_set_prebrew_with_deadline(
     char command[48] = {0};
     char body[128] = {0};
     bool command_io_locked = false;
+    esp_http_client_handle_t session = NULL;
     double on_time = 0.0;
     double off_time = 0.0;
     if (strcmp(field, "mode") == 0) {
@@ -4845,8 +5476,9 @@ esp_err_t hub_cloud_set_prebrew_with_deadline(
         }
         command_io_locked = true;
         cloud_snapshot_t current_snapshot = {0};
-        esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current_snapshot);
+        esp_err_t read_err = read_control_snapshot_locked(deadline, reserve_after_ms, &current_snapshot, &session, false, NULL);
         if (read_err != ESP_OK) {
+            cloud_http_session_cleanup(&session);
             cloud_command_io_unlock();
             char message[128] = {0};
             snprintf(message, sizeof(message), "Cloud prebrew read failed (%s); no time command sent.", esp_err_to_name(read_err));
@@ -4856,6 +5488,7 @@ esp_err_t hub_cloud_set_prebrew_with_deadline(
         if (!current_snapshot.prebrew_on_set || !current_snapshot.prebrew_off_set
             || !control_decimal_value_is_valid(current_snapshot.prebrew_on, 10.0)
             || !control_decimal_value_is_valid(current_snapshot.prebrew_off, 10.0)) {
+            cloud_http_session_cleanup(&session);
             cloud_command_io_unlock();
             set_command_result(result, false, started_us, "Cloud prebrew fields are missing or invalid; no time command sent.");
             return ESP_ERR_INVALID_STATE;
@@ -4881,9 +5514,10 @@ esp_err_t hub_cloud_set_prebrew_with_deadline(
     }
 
     hub_cloud_command_attempt_t attempt = command_io_locked
-        ? execute_command_with_auth_locked(command, body, deadline, reserve_after_ms)
+        ? execute_command_with_auth_locked(command, body, deadline, reserve_after_ms, &session)
         : execute_setting_command_with_auth(command, body, deadline, reserve_after_ms);
     if (command_io_locked) {
+        cloud_http_session_cleanup(&session);
         cloud_command_io_unlock();
         schedule_command_auth_recovery(&attempt);
     }
@@ -5010,6 +5644,7 @@ const char *hub_cloud_machine_state_json(void)
     }
     char coffee_temperature[32] = "null";
     char steam_level[8] = "null";
+    char machine_mode[24] = "null";
     char coffee_ready_time[48] = "null";
     char steam_ready_time[48] = "null";
     char total_coffees[16] = "null";
@@ -5032,6 +5667,14 @@ const char *hub_cloud_machine_state_json(void)
             "{\"mode\":\"%s\",\"confirmedAtUnixSeconds\":%.6f}", confirmed.mode, confirmed.confirmed_at);
         snprintf(current.bbw_mode, sizeof(current.bbw_mode), "%s", confirmed.mode);
     }
+    // Restore display fields only; commands still require the live Cloud snapshot.
+    hub_bbw_doses_t remembered = {0};
+    if ((!current.dose1_set || !current.dose2_set || !current.bbw_mode[0])
+            && hub_config_get_bbw_doses(&selection, &remembered) == ESP_OK) {
+        if (!current.dose1_set) { current.dose1 = remembered.dose1; current.dose1_set = true; }
+        if (!current.dose2_set) { current.dose2 = remembered.dose2; current.dose2_set = true; }
+        if (!current.bbw_mode[0]) snprintf(current.bbw_mode, sizeof(current.bbw_mode), "%s", remembered.mode);
+    }
 
     if (current.coffee_temperature_set) {
         snprintf(coffee_temperature, sizeof(coffee_temperature), "%.1f", current.coffee_temperature);
@@ -5039,6 +5682,8 @@ const char *hub_cloud_machine_state_json(void)
     if (current.steam_level_set) {
         snprintf(steam_level, sizeof(steam_level), "%d", current.steam_level);
     }
+    if (current.machine_mode[0])
+        snprintf(machine_mode, sizeof(machine_mode), "\"%s\"", current.machine_mode);
     if (current.coffee_boiler_ready_time[0] != '\0') {
         snprintf(coffee_ready_time, sizeof(coffee_ready_time), "\"%s\"", current.coffee_boiler_ready_time);
     }
@@ -5121,9 +5766,9 @@ const char *hub_cloud_machine_state_json(void)
         "\"coffeeBoilerTargetTemperature\":%s,"
         "\"steamBoilerCurrentTemperature\":null,"
         "\"steamBoilerTargetTemperature\":null,"
-        "\"steamBoilerEnabled\":null,"
+        "\"steamBoilerEnabled\":%s,"
         "\"tankStatus\":null,"
-        "\"machineMode\":null,"
+        "\"machineMode\":%s,"
         "\"smartStandby\":null,"
         "\"lastUpdated\":\"%s\""
         "}",
@@ -5148,6 +5793,8 @@ const char *hub_cloud_machine_state_json(void)
         prebrew_on,
         prebrew_off,
         coffee_temperature,
+        current.steam_enabled_set ? (current.steam_enabled ? "true" : "false") : "null",
+        machine_mode,
         current.last_updated[0] != '\0' ? current.last_updated : "1970-01-01T00:00:00Z"
     );
     return body;
@@ -5199,9 +5846,63 @@ int64_t hub_cloud_auth_refresh_last_success_uptime_ms(void)
     return value;
 }
 
+static const char *timing_millis_text(int32_t microseconds, char buffer[24])
+{
+    if (microseconds < 0) return "null";
+    snprintf(buffer, 24, "%.3f", microseconds / 1000.0);
+    return buffer;
+}
+
+static bool cloud_command_timing_json(char *buffer, size_t size)
+{
+    cloud_command_timing_t copy;
+    portENTER_CRITICAL(&command_timing_lock);
+    copy = completed_timing;
+    portEXIT_CRITICAL(&command_timing_lock);
+    size_t offset = 0;
+#define TIMING_APPEND(...) do { \
+    int count = snprintf(buffer + offset, size - offset, __VA_ARGS__); \
+    if (count < 0 || (size_t)count >= size - offset) return false; \
+    offset += (size_t)count; \
+} while (0)
+    if (!copy.request_id[0]) {
+        TIMING_APPEND("{\"available\":false}");
+        return true;
+    }
+    TIMING_APPEND("{\"available\":true,\"requestId\":\"%s\",\"completedUptimeMs\":%lld,\"executionMs\":%.3f",
+        copy.request_id, (long long)copy.completed_ms, copy.execution_us / 1000.0);
+    static const char *names[TIMING_PHASE_COUNT] = {"readyMs", "lockWaitMs", "cooldownMs", "heapWaitMs",
+        "readContextMs", "readParseMs", "writeContextMs", "localSaveMs", "retryWaitMs"};
+    for (unsigned i = 0; i < TIMING_PHASE_COUNT; ++i) {
+        char value[24];
+        TIMING_APPEND(",\"%s\":%s", names[i], (copy.phases & (1U << i))
+            ? timing_millis_text((int32_t)copy.phase_us[i], value) : "null");
+    }
+    TIMING_APPEND(",\"httpCount\":%lu,\"httpTruncated\":%s,\"http\":[", (unsigned long)copy.http_count,
+        copy.http_count > CLOUD_TIMING_HTTP_CAPACITY ? "true" : "false");
+    for (unsigned i = 0; i < copy.http_count && i < CLOUD_TIMING_HTTP_CAPACITY; ++i) {
+        const cloud_http_timing_t *h = &copy.http[i];
+        char connect[24], headers[24], response[24], init[24], perform[24], finish[24];
+        TIMING_APPEND("%s{\"method\":\"%s\",\"signMs\":%.3f,\"initMs\":%s,\"connectMs\":%s,"
+            "\"headersSentMs\":%s,\"firstResponseMs\":%s,\"performMs\":%s,\"finishMs\":%s,"
+            "\"connectionClose\":%s,\"reusedHandle\":%s,\"connectionEvents\":%lu,"
+            "\"status\":%d,\"responseBytes\":%lu,\"error\":\"%s\",\"internalFreeBefore\":%lu,\"internalLargestBefore\":%lu}",
+            i ? "," : "", h->method == HTTP_METHOD_GET ? "GET" : h->method == HTTP_METHOD_POST ? "POST" : "OTHER",
+            h->sign_us / 1000.0, timing_millis_text(h->init_us, init), timing_millis_text(h->connect_us, connect),
+            timing_millis_text(h->headers_us, headers), timing_millis_text(h->first_response_us, response),
+            timing_millis_text(h->perform_us, perform), timing_millis_text(h->finish_us, finish),
+            h->connection_close < 0 ? "null" : h->connection_close ? "true" : "false",
+            h->reused_handle ? "true" : "false", (unsigned long)h->connection_events, h->status, (unsigned long)h->response_bytes,
+            esp_err_to_name(h->error), (unsigned long)h->internal_free_before, (unsigned long)h->internal_largest_before);
+    }
+    TIMING_APPEND("]}");
+#undef TIMING_APPEND
+    return true;
+}
+
 const char *hub_cloud_readonly_diagnostics_json(void)
 {
-    static char body[1400];
+    static EXT_RAM_BSS_ATTR char body[5120];
     readonly_http_diag_t copies[READONLY_DIAG_COUNT] = {0};
 
     portENTER_CRITICAL(&readonly_http_diag_lock);
@@ -5229,6 +5930,13 @@ const char *hub_cloud_readonly_diagnostics_json(void)
             (unsigned long)diag->attempts
         );
     }
+    if (offset >= sizeof(body)) return "{\"error\":\"diagnosticsTooLarge\"}";
+    int count = snprintf(body + offset, sizeof(body) - offset, ",\"commandTiming\":");
+    if (count < 0 || (size_t)count >= sizeof(body) - offset) return "{\"error\":\"diagnosticsTooLarge\"}";
+    offset += (size_t)count;
+    if (!cloud_command_timing_json(body + offset, sizeof(body) - offset - 1))
+        return "{\"error\":\"diagnosticsTooLarge\"}";
+    offset += strlen(body + offset);
     snprintf(body + offset, sizeof(body) - offset, "}");
     return body;
 }
@@ -5273,4 +5981,135 @@ esp_err_t hub_cloud_set_schedule(const hub_schedule_entry_t *expected,const hub_
     set_command_result(result,err==ESP_OK,started_us,err==ESP_OK?
         "Schedule confirmed by fresh Cloud readback.":"Schedule result is unconfirmed; refresh before any further edit.");
     free(json); return err;
+}
+
+// USB setup uses the same TLS owner and installation identity as normal operation.
+esp_err_t hub_cloud_setup_account(const char *username, const char *password, const char *installation)
+{
+    if (!username || !username[0] || strlen(username) > HUB_CONFIG_MAX_CLOUD_USERNAME_LEN ||
+        !password || !password[0] || strlen(password) > HUB_CONFIG_MAX_CLOUD_PASSWORD_LEN ||
+        !installation || strlen(installation) > HUB_CONFIG_MAX_INSTALLATION_KEY_LEN) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = cloud_readonly_io_lock();
+    if (err != ESP_OK) return err;
+    hub_cloud_settings_t *settings = calloc(1, sizeof(*settings));
+    installation_key_t *key = calloc(1, sizeof(*key));
+    cloud_tokens_t *tokens = calloc(1, sizeof(*tokens));
+    cJSON *identity = NULL, *registration = NULL;
+    char *body = NULL;
+    http_response_t response = {0};
+    esp_http_client_handle_t client = NULL;
+    if (!settings || !key || !tokens) { err = ESP_ERR_NO_MEM; goto done; }
+    err = hub_config_get_cloud_settings(settings);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) goto done;
+    if (settings->username[0] && strcasecmp(settings->username, username)) { err = ESP_ERR_INVALID_STATE; goto done; }
+    bool first = !settings->installation_key[0];
+    if (first) snprintf(settings->installation_key, sizeof(settings->installation_key), "%s", installation);
+    err = parse_installation_key(settings->installation_key, key);
+    if (err != ESP_OK) goto done;
+    identity = cJSON_Parse(settings->installation_key);
+    const cJSON *pk = cJSON_GetObjectItemCaseSensitive(identity, "public_key");
+    const cJSON *proof = cJSON_GetObjectItemCaseSensitive(identity, "registration_proof");
+    if (first && (!cJSON_IsString(pk) || !cJSON_IsString(proof))) { err = ESP_ERR_INVALID_ARG; goto done; }
+    if (first) {
+        // Commit once before registration; an interrupted attempt resumes with the same identity.
+        err = hub_config_save_cloud_settings(username, NULL, NULL, settings->installation_key, NULL);
+        if (err != ESP_OK) goto done;
+    }
+    err = ensure_time_synced();
+    if (err != ESP_OK) goto done;
+    if (cJSON_IsString(pk) && cJSON_IsString(proof)) {
+        if (strlen(pk->valuestring) > 192 || strlen(proof->valuestring) != 44) { err = ESP_ERR_INVALID_ARG; goto done; }
+        registration = cJSON_CreateObject();
+        if (!registration || !cJSON_AddStringToObject(registration, "pk", pk->valuestring)) { err = ESP_ERR_NO_MEM; goto done; }
+        body = cJSON_PrintUnformatted(registration);
+        if (!body) { err = ESP_ERR_NO_MEM; goto done; }
+        cloud_http_event_context_t context = {.response = &response};
+        char url[128]; snprintf(url, sizeof(url), "%s/auth/init", CUSTOMER_APP_URL);
+        esp_http_client_config_t config = {.url = url, .method = HTTP_METHOD_POST,
+            .timeout_ms = 12000, .event_handler = http_event_handler, .user_data = &context,
+            .crt_bundle_attach = esp_crt_bundle_attach, .buffer_size = CLOUD_HTTP_CLIENT_BUFFER_BYTES,
+            .buffer_size_tx = CLOUD_HTTP_CLIENT_BUFFER_BYTES, .disable_auto_redirect = true};
+        client = esp_http_client_init(&config);
+        if (!client) { err = ESP_ERR_NO_MEM; goto done; }
+        err = esp_http_client_set_header(client, "Content-Type", "application/json");
+        if (err == ESP_OK) err = esp_http_client_set_header(client, "X-App-Installation-Id", key->installation_id);
+        if (err == ESP_OK) err = esp_http_client_set_header(client, "X-Request-Proof", proof->valuestring);
+        if (err == ESP_OK) err = esp_http_client_set_post_field(client, body, strlen(body));
+        if (err == ESP_OK) err = esp_http_client_perform(client);
+        int code = esp_http_client_get_status_code(client);
+        if (err == ESP_OK && (code < 200 || code >= 300)) err = ESP_ERR_INVALID_RESPONSE;
+        if (err != ESP_OK) { record_auth_error("registration", err, code); goto done; }
+        esp_http_client_cleanup(client); client = NULL;
+        hub_http_response_reset(&response);
+    }
+    snprintf(settings->username, sizeof(settings->username), "%s", username);
+    snprintf(settings->password, sizeof(settings->password), "%s", password);
+    err = cloud_sign_in(settings, key, tokens);
+    if (err == ESP_OK) err = hub_config_save_cloud_settings(username, NULL, tokens->refresh_token,
+        settings->installation_key, settings->cloud_serial_number);
+    if (err == ESP_OK) { update_cached_tokens(tokens); clear_auth_error(); }
+done:
+    if (client) esp_http_client_cleanup(client);
+    hub_http_response_reset(&response);
+    cJSON_Delete(identity); cJSON_Delete(registration); cJSON_free(body);
+    free_cloud_context(settings, key, tokens);
+    cloud_readonly_io_unlock();
+    return err;
+}
+
+esp_err_t hub_cloud_setup_machines(const char *selected, cJSON **out)
+{
+    *out = NULL;
+    esp_err_t err = cloud_readonly_io_lock();
+    if (err != ESP_OK) return err;
+    hub_cloud_settings_t *settings = calloc(1, sizeof(*settings));
+    installation_key_t *key = calloc(1, sizeof(*key));
+    cloud_tokens_t *tokens = calloc(1, sizeof(*tokens));
+    http_response_t response = {0};
+    cJSON *root = NULL, *list = NULL;
+    if (!settings || !key || !tokens) { err = ESP_ERR_NO_MEM; goto done; }
+    err = load_cloud_context(settings, key, tokens);
+    if (err != ESP_OK) goto done;
+    int code = 0;
+    char url[128]; snprintf(url, sizeof(url), "%s/things", CUSTOMER_APP_URL);
+    err = cloud_http_request(url, HTTP_METHOD_GET, key, tokens->access_token, NULL, &response, &code);
+    if (err != ESP_OK) goto done;
+    if (code != 200) { err = ESP_ERR_INVALID_RESPONSE; goto done; }
+    root = cJSON_Parse(response.data);
+    if (!cJSON_IsArray(root) || cJSON_GetArraySize(root) > 64) { err = ESP_ERR_INVALID_RESPONSE; goto done; }
+    list = cJSON_CreateArray();
+    if (!list) { err = ESP_ERR_NO_MEM; goto done; }
+    cJSON *item; bool found = false;
+    cJSON_ArrayForEach(item, root) {
+        const char *serial = json_optional_string(item, "serialNumber");
+        const char *name = json_optional_string(item, "name");
+        if (!serial[0] || strlen(serial) > HUB_CONFIG_MAX_MACHINE_SERIAL_LEN) continue;
+        cJSON *entry = cJSON_CreateObject();
+        if (!entry || !cJSON_AddStringToObject(entry, "serial", serial) || !cJSON_AddStringToObject(entry, "name", name)) {
+            cJSON_Delete(entry); err = ESP_ERR_NO_MEM; goto done;
+        }
+        cJSON_AddItemToArray(list, entry);
+        if (selected && !strcmp(selected, serial)) {
+            hub_machine_selection_t selection = {0};
+            snprintf(selection.serial_number, sizeof(selection.serial_number), "%s", serial);
+            snprintf(selection.machine_name, sizeof(selection.machine_name), "%s", name);
+            snprintf(selection.ble_auth_token, sizeof(selection.ble_auth_token), "%s", json_optional_string(item, "bleAuthToken"));
+            snprintf(selection.ble_device_name, sizeof(selection.ble_device_name), "%s", json_optional_string(item, "bleDeviceName"));
+            snprintf(selection.ble_device_address, sizeof(selection.ble_device_address), "%s", json_optional_string(item, "bleDeviceAddress"));
+            preserve_existing_machine_ble_identity(&selection); ensure_machine_ble_name(&selection);
+            err = hub_config_save_cloud_settings(settings->username, settings->password, settings->refresh_token, settings->installation_key, serial);
+            if (err == ESP_OK) err = hub_config_save_machine_selection(serial, selection.machine_name, selection.ble_auth_token,
+                selection.ble_device_name, selection.ble_device_address);
+            if (err != ESP_OK) goto done;
+            found = true;
+        }
+    }
+    if (selected && !found) { err = ESP_ERR_NOT_FOUND; goto done; }
+    *out = list; list = NULL;
+done:
+    cJSON_Delete(root); cJSON_Delete(list); hub_http_response_reset(&response);
+    free_cloud_context(settings, key, tokens);
+    cloud_readonly_io_unlock();
+    if (err == ESP_OK && selected) (void)hub_cloud_request_refresh();
+    return err;
 }

@@ -46,6 +46,7 @@ typedef struct {
     bool state_confirmed;
     bool state_confirmation_pending;
     bool late_side_effect_risk;
+    bool recipe_retryable;
     /* BLE command admission and hot-session preparation before the setting write. */
     int ble_pre_write_ms;
     /* BLE setting write plus explicit command-status read. */

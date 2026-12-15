@@ -22,6 +22,7 @@ typedef struct {
     int http_status;
     bool request_started;
     int attempts;
+    bool complete_empty_412;
     size_t response_bytes;
     uint32_t first_bytes;
 } hub_cloud_command_attempt_t;
@@ -34,6 +35,7 @@ typedef struct {
     bool request_started;
     bool schedule_changed;
     bool preset_changed;
+    bool recipe_retryable;
     char message[128];
 } hub_cloud_command_result_t;
 
@@ -43,8 +45,12 @@ typedef struct {
     bool has_complete_bbw;
     bool is_ready;
     bool refresh_pending;
+    bool boiler_warmup_pending;
     int64_t last_refresh_ms;
     int64_t scale_observed_ms;
+    int64_t boiler_observed_ms;
+    bool steam_enabled_known, steam_enabled;
+    bool machine_powered_on, machine_brewing;
     double dose1, dose2;
 } hub_cloud_snapshot_status_t;
 
@@ -56,8 +62,14 @@ typedef struct {
 } hub_cloud_websocket_auth_t;
 
 esp_err_t hub_cloud_refresh(void);
+// Current boot's SNTP evidence, independent of a retained RTC date or Cloud login.
+const char *hub_cloud_time_status(void);
+// Repeated paired access rejections after login; suggests checking the official app.
+bool hub_cloud_app_check_suggested(void);
+bool hub_cloud_policy_acceptance_required(void);
 // Bounded accessory read on the existing keeper/Cloud IO path.
-esp_err_t hub_cloud_refresh_scale(void);
+esp_err_t hub_cloud_refresh_scale(bool *request_attempted);
+bool hub_cloud_has_fresh_scale_battery(void);
 esp_err_t hub_cloud_request_refresh(void);
 uint32_t hub_cloud_refresh_request_generation(void);
 void hub_cloud_complete_refresh_request(uint32_t generation);
@@ -68,6 +80,9 @@ esp_err_t hub_cloud_get_websocket_auth(hub_cloud_websocket_auth_t *out);
 void hub_cloud_clear_websocket_auth(hub_cloud_websocket_auth_t *auth);
 bool hub_cloud_controls_available(void);
 const char *hub_cloud_command_readiness(void);
+// Bound Cloud timing to one coordinator execution without changing its result.
+void hub_cloud_command_timing_begin(const char *request_id);
+void hub_cloud_command_timing_end(void);
 bool hub_cloud_readonly_available(void);
 // Share outbound TLS capacity with background grinder traffic; controls take priority.
 esp_err_t hub_cloud_background_io_begin(void);
@@ -97,6 +112,13 @@ esp_err_t hub_cloud_set_bbw_mode_with_deadline(
     const hub_command_deadline_t *deadline,
     uint32_t reserve_after_ms,
     hub_cloud_command_result_t *result
+);
+esp_err_t hub_cloud_set_quick_weight_with_deadline(
+    int grams,
+    bool require_no_stored_match,
+    const hub_command_deadline_t *deadline,
+    hub_cloud_command_result_t *mode_result,
+    hub_cloud_command_result_t *dose_result
 );
 esp_err_t hub_cloud_set_prebrew(const char *field, const char *value, hub_cloud_command_result_t *result);
 esp_err_t hub_cloud_set_prebrew_with_deadline(
@@ -137,3 +159,7 @@ const char *hub_cloud_readonly_diagnostics_json(void);
 esp_err_t hub_cloud_set_schedule(const hub_schedule_entry_t *expected, const hub_schedule_entry_t *requested, hub_cloud_command_result_t *result);
 
 esp_err_t hub_cloud_set_bbw_mode_checked_with_deadline(const char *mode,int preset_grams,bool require_no_stored_match,const hub_command_deadline_t *deadline,uint32_t reserve_after_ms,hub_cloud_command_result_t *result);
+
+typedef struct cJSON cJSON;
+esp_err_t hub_cloud_setup_account(const char *username, const char *password, const char *installation);
+esp_err_t hub_cloud_setup_machines(const char *selected_serial, cJSON **machines);

@@ -18,6 +18,11 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "hub_cloud.h"
+#include "hub_features.h"
+#ifdef HUB_TOUCHSCREEN
+#include "gbs_smart_steam.h"
+#endif
 #ifdef HUB_GRINDER
 #include "recipe_follow.h"
 #endif
@@ -25,6 +30,7 @@
 #define HUB_COMMAND_COMPLETED_TTL_MS (10LL * 60LL * 1000LL)
 #define HUB_COMMAND_MUTEX_WAIT_MS 100
 #define HUB_COMMAND_WORKER_STACK_BYTES 12288
+#define HUB_COMMAND_IDLE_BACKGROUND_GRACE_MS 10000LL
 
 typedef struct {
     hub_command_request_t request;
@@ -59,8 +65,11 @@ static portMUX_TYPE target_guard_lock = portMUX_INITIALIZER_UNLOCKED;
 static hub_machine_selection_identity_t active_target;
 static bool active_target_set;
 static uint32_t active_grinder_recipe;
+static bool active_automatic_steam;
 static portMUX_TYPE interactive_pending_lock = portMUX_INITIALIZER_UNLOCKED;
 static size_t interactive_pending_count;
+static bool manual_interactive_completed;
+static int64_t manual_interactive_completed_ms;
 
 static int64_t now_ms(void)
 {
@@ -76,6 +85,20 @@ static bool lock_commands(void)
 static void unlock_commands(void)
 {
     xSemaphoreGive(command_mutex);
+}
+
+bool hub_command_begin_sleep(void)
+{
+    if (!lock_commands()) return false;
+    for (size_t i=0;i<HUB_COMMAND_QUEUE_CAPACITY;++i) {
+        if (inflight_entries[i].used) { unlock_commands(); return false; }
+    }
+    return true;
+}
+
+void hub_command_end_sleep(void)
+{
+    unlock_commands();
 }
 
 static const char *command_kind_name(hub_command_kind_t kind)
@@ -144,6 +167,7 @@ static bool command_supports_v2_deadline(const hub_command_request_t *request)
 static bool request_is_interactive_priority(const hub_command_request_t *request)
 {
     return request != NULL
+        && !request->automatic_steam
         && (command_is_interactive_priority(request->kind)
             || (request->deadline.enforced
                 && request->kind == HUB_COMMAND_PREBREW));
@@ -185,6 +209,30 @@ bool hub_command_interactive_pending(void)
     return pending;
 }
 
+bool hub_command_idle_background_deferred(void)
+{
+    portENTER_CRITICAL(&interactive_pending_lock);
+    bool pending = interactive_pending_count > 0;
+    bool completed = manual_interactive_completed;
+    int64_t completed_ms = manual_interactive_completed_ms;
+    portEXIT_CRITICAL(&interactive_pending_lock);
+    int64_t current_ms = now_ms();
+    return pending || (completed && current_ms >= completed_ms
+        && current_ms - completed_ms < HUB_COMMAND_IDLE_BACKGROUND_GRACE_MS);
+}
+
+static void complete_interactive_request(const hub_command_request_t *request)
+{
+    int64_t completed_ms = now_ms();
+    portENTER_CRITICAL(&interactive_pending_lock);
+    if (interactive_pending_count > 0) interactive_pending_count--;
+    if (request->grinder_recipe_generation == 0) {
+        manual_interactive_completed = true;
+        manual_interactive_completed_ms = completed_ms;
+    }
+    portEXIT_CRITICAL(&interactive_pending_lock);
+}
+
 static uint64_t fingerprint_bytes(uint64_t value, const void *bytes, size_t count)
 {
     const unsigned char *cursor = bytes;
@@ -208,6 +256,7 @@ static uint64_t command_payload_fingerprint(const hub_command_request_t *request
     uint64_t value = 1469598103934665603ULL;
     value = fingerprint_bytes(value, &request->kind, sizeof(request->kind));
     value = fingerprint_bytes(value, &request->grinder_recipe_generation, sizeof(request->grinder_recipe_generation));
+    value = fingerprint_bytes(value, &request->automatic_steam, sizeof(request->automatic_steam));
     switch (request->kind) {
     case HUB_COMMAND_QUICK_WEIGHT:
         value = fingerprint_bytes(
@@ -332,6 +381,7 @@ static void clear_active_target(void)
     memset(&active_target, 0, sizeof(active_target));
     active_target_set = false;
     active_grinder_recipe = false;
+    active_automatic_steam = false;
     portEXIT_CRITICAL(&target_guard_lock);
 }
 
@@ -360,11 +410,17 @@ bool hub_command_side_effect_allowed(void)
 {
     portENTER_CRITICAL(&target_guard_lock);
     uint32_t automatic = active_grinder_recipe;
+    bool steam = active_automatic_steam;
     portEXIT_CRITICAL(&target_guard_lock);
 #ifdef HUB_GRINDER
     if (automatic && !gbs_recipe_follow_generation_can_write(automatic)) return false;
 #else
     if (automatic) return false;
+#endif
+#ifdef HUB_TOUCHSCREEN
+    if (steam && !gbs_smart_steam_write_allowed()) return false;
+#else
+    if (steam) return false;
 #endif
     return hub_command_target_guard_matches();
 }
@@ -372,7 +428,7 @@ bool hub_command_side_effect_allowed(void)
 bool hub_command_requires_online_machine(void)
 {
     portENTER_CRITICAL(&target_guard_lock);
-    bool required = active_grinder_recipe != 0;
+    bool required = active_grinder_recipe != 0 || active_automatic_steam;
     portEXIT_CRITICAL(&target_guard_lock);
     return required;
 }
@@ -612,8 +668,11 @@ static bool process_next(TickType_t wait_ticks)
         set_active_target(&item.request.target);
         portENTER_CRITICAL(&target_guard_lock);
         active_grinder_recipe = item.request.grinder_recipe_generation;
+        active_automatic_steam = item.request.automatic_steam;
         portEXIT_CRITICAL(&target_guard_lock);
+        hub_cloud_command_timing_begin(item.request.request_id);
         error = hub_control_execute_request(&item.request, &result);
+        hub_cloud_command_timing_end();
         clear_active_target();
         result.queue_delay_ms = (int)(started_ms - item.request.submitted_ms);
     }
@@ -680,7 +739,7 @@ static bool process_next(TickType_t wait_ticks)
         item.completion(item.request.request_id, error, &result, false, item.context);
     }
     if (request_is_interactive_priority(&item.request)) {
-        change_interactive_pending(-1);
+        complete_interactive_request(&item.request);
     }
     return true;
 }
@@ -768,6 +827,10 @@ hub_command_submit_status_t hub_command_submit(
 
     command_queue_item_t item = {0};
     item.request = *request;
+    if (request->automatic_steam && request->kind != HUB_COMMAND_STEAM_ENABLED) {
+        populate_submission_result(submission, HUB_COMMAND_INVALID, ESP_ERR_INVALID_ARG, "", false, false);
+        return HUB_COMMAND_INVALID;
+    }
     item.completion = completion;
     item.context = context;
     if (request->request_id[0] == '\0') {
@@ -788,6 +851,12 @@ hub_command_submit_status_t hub_command_submit(
         item.client_request_id = true;
     }
 
+    if (!hub_features_scale_enabled() && (request->kind == HUB_COMMAND_QUICK_WEIGHT ||
+        request->kind == HUB_COMMAND_BBW_DOSE || request->kind == HUB_COMMAND_BBW_MODE)) {
+        populate_rejection_result(submission, HUB_COMMAND_INVALID, ESP_ERR_INVALID_STATE, &item.request,
+            item.client_request_id, 409, "scaleFeatureDisabled", "Enable the scale feature before setting Brew-by-Weight.");
+        return HUB_COMMAND_INVALID;
+    }
     esp_err_t identity_error = hub_config_get_machine_selection_identity(&item.request.target);
     if (identity_error != ESP_OK) {
         populate_rejection_result(
@@ -804,11 +873,10 @@ hub_command_submit_status_t hub_command_submit(
         );
         return submission->status;
     }
-    if (item.request.expected_serial_number[0] != '\0'
-        && strcmp(
-            item.request.expected_serial_number,
-            item.request.target.serial_number
-        ) != 0) {
+    if ((item.request.expected_serial_number[0] != '\0'
+            && strcmp(item.request.expected_serial_number, item.request.target.serial_number) != 0)
+        || (request->grinder_recipe_generation && request->target.generation
+            && request->target.generation != item.request.target.generation)) {
         populate_rejection_result(
             submission,
             HUB_COMMAND_CONFLICT,
@@ -842,8 +910,8 @@ hub_command_submit_status_t hub_command_submit(
             400,
             supported ? "invalidTtl" : "unsupportedDeadlineKind",
             supported
-                ? "clientTtlMs must be an integer between 1 and 8000."
-                : "The 8-second v2 deadline is available only for Quick Weight, Prebrew and guarded preset mode."
+                ? "clientTtlMs must be an integer between 1 and 12000."
+                : "The v2 deadline is available only for Quick Weight, Prebrew and guarded preset mode."
         );
         populate_v2_metadata(
             &submission->result,
@@ -1048,6 +1116,11 @@ hub_command_submit_status_t hub_command_submit(
         );
         return HUB_COMMAND_QUEUE_FULL;
     }
+#ifdef HUB_TOUCHSCREEN
+    if (!item.request.automatic_steam && (item.request.kind == HUB_COMMAND_STEAM_ENABLED
+        || item.request.kind == HUB_COMMAND_STEAM_LEVEL || item.request.kind == HUB_COMMAND_STEAM_TEMPERATURE))
+        gbs_smart_steam_manual_override();
+#endif
     (void)xTaskNotifyGive(command_worker_handle);
 
     populate_submission_result(
@@ -1223,6 +1296,8 @@ void hub_command_coordinator_reset(void)
     }
     portENTER_CRITICAL(&interactive_pending_lock);
     interactive_pending_count = 0;
+    manual_interactive_completed = false;
+    manual_interactive_completed_ms = 0;
     portEXIT_CRITICAL(&interactive_pending_lock);
     if (!lock_commands()) {
         return;

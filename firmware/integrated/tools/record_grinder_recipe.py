@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture device 3's cached recipe targets and cup results without controls."""
+"""Capture cached recipe targets, scale observations and cup results without controls."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -20,11 +20,17 @@ FIELDS = {
         'target_grams', 'target_seconds', 'successes', 'last_outcome',
         'latest_coffee_ms', 'latest_seconds', 'latest_grams',
         'last_success_seconds', 'last_success_grams',
-        'wifi', 'grinder', 'cloud', 'storage', 'uptime_s',
+        'wifi', 'grinder', 'cloud', 'storage', 'uptime_s', 'clock_status',
     ),
     '/machine/state': (
         'connectionState', 'brewByWeightMode', 'brewByWeightDose1',
         'brewByWeightDose2', 'scaleConnected', 'lastUpdated',
+        'thingScaleConnected', 'scaleBatteryLevel', 'scaleObservedMs',
+        'scaleCalibrationRequired',
+    ),
+    '/machine/live-state': (
+        'brewTimerState', 'extractionSeconds', 'lastEventAt', 'startedAt',
+        'finishedAt', 'sequence', 'source', 'confidence',
     ),
 }
 
@@ -84,7 +90,8 @@ def record(base_url, token, output, duration):
     if not 1 <= duration <= 3600:
         raise ValueError('duration_must_be_1_to_3600_seconds')
     health = read(base_url, token, '/health')
-    if health.get('data', {}).get('deviceModel') != 'lamabuddy-esp32s3-touch':
+    if health.get('data', {}).get('deviceModel') not in (
+            'lamabuddy-esp32s3-touch', 'lamabuddy-esp32s3-amoled216', 'lamabuddy-esp32s31-mosaico'):
         raise RuntimeError('touchscreen_device_not_verified')
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     summary = {'startedAt': utc_now(), 'readOnly': True, 'health': health,
@@ -94,14 +101,16 @@ def record(base_url, token, output, duration):
     try:
         with (output / 'samples.jsonl').open('x', encoding='utf-8') as stream:
             while time.monotonic() < deadline:
-                sample = {'sampledAt': utc_now()}
-                for path in ('/diagnostics/grinder', '/machine/state'):
+                sample = {'sampledAt': utc_now(), 'sampledMonotonicNs': time.monotonic_ns()}
+                for path in FIELDS:
+                    if path == '/health':
+                        continue
                     sample[path] = read(base_url, token, path)
                 stream.write(json.dumps(sample, ensure_ascii=False) + '\n')
                 stream.flush()
                 summary['samples'] += 1
-                for path in ('/diagnostics/grinder', '/machine/state'):
-                    if sample[path]['status'] != 200:
+                for path in FIELDS:
+                    if path in sample and sample[path]['status'] != 200:
                         summary['failedReads'] += 1
                 grinder = sample['/diagnostics/grinder'].get('data', {})
                 job = grinder.get('jobRef')

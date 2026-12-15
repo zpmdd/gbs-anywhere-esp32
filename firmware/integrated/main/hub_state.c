@@ -22,8 +22,10 @@
 #include "hub_ble.h"
 #include "hub_cloud.h"
 #include "hub_config.h"
+#include "hub_features.h"
 #include "hub_state_keeper.h"
 #include "hub_statistics_cache.h"
+#include "hub_version.h"
 #include "hub_wifi.h"
 
 #define RECENT_COMMAND_CAPACITY 6
@@ -527,7 +529,7 @@ static void selected_machine_display_name(char *dest, size_t dest_len)
         }
     }
 
-    copy_json_safe(dest, dest_len, "LamaBuddy ESP32-S3 Hub");
+    copy_json_safe(dest, dest_len, LAMABUDDY_MDNS_INSTANCE);
 }
 
 void hub_state_record_command(
@@ -797,6 +799,7 @@ const char *hub_state_capabilities_json(void)
     const char *high_risk_status = ble_first_status;
     const char *cloud_control_transport = cloud_controls_available ? "cloud" : "none";
     const char *cloud_control_available = cloud_controls_available ? "true" : "false";
+    const char *bbw_control_available = cloud_controls_available && hub_features_scale_enabled() ? "true" : "false";
     const char *cloud_control_latency = cloud_controls_available ? "cloud-network" : "unavailable";
     const char *cloud_control_status = cloud_controls_available ? "cloud-primary-validated" : "unavailable";
     const char *ble_read_status = ble_reads_available ? "ble-read-cache-or-validation-present" : "ble-read-unavailable";
@@ -813,7 +816,7 @@ const char *hub_state_capabilities_json(void)
         body,
         sizeof(body),
         "{"
-        "\"profile\":\"esp32s3-full-feature-test\","
+        "\"profile\":\"" LAMABUDDY_CHIP_NAME "-full-feature-test\","
         "\"fullFeatureTestMode\":true,"
         "\"supportsSmartPresetDecisionValidation\":true,"
         "\"scheduleEdit\":{\"transport\":\"cloud\",\"available\":%s,\"risk\":\"high\",\"requiresConfirmation\":true,\"validationStatus\":\"local-tested-only\"},"
@@ -825,7 +828,7 @@ const char *hub_state_capabilities_json(void)
         "\"bleValidateRead\":{\"transport\":\"ble\",\"preferredTransport\":\"ble\",\"fallbackTransport\":null,\"available\":%s,\"latencyClass\":\"ble-local\",\"risk\":\"low\",\"requiresConfirmation\":false,\"validationStatus\":\"%s\",\"notes\":\"POST /diagnostics/ble/validate-read performs an active BLE read validation.\"},"
         "\"cloudRefresh\":{\"transport\":\"cloud\",\"preferredTransport\":\"cloud\",\"fallbackTransport\":null,\"available\":%s,\"latencyClass\":\"network\",\"risk\":\"low\",\"requiresConfirmation\":false,\"validationStatus\":\"%s\",\"notes\":\"POST /diagnostics/cloud/refresh refreshes Cloud auth and machine snapshot when configured.\"},"
         "\"statistics\":{\"transport\":\"cloud\",\"preferredTransport\":\"cloud\",\"fallbackTransport\":null,\"available\":%s,\"latencyClass\":\"%s\",\"risk\":\"low\",\"requiresConfirmation\":false,\"validationStatus\":\"%s\",\"notes\":\"GET /machine/statistics?days=1...30 reads Cloud total cups, flushes, recent coffee and trend.\"},"
-        "\"recentCoffee\":{\"transport\":\"cloud\",\"preferredTransport\":\"cloud\",\"fallbackTransport\":null,\"available\":%s,\"latencyClass\":\"%s\",\"risk\":\"low\",\"requiresConfirmation\":false,\"validationStatus\":\"%s\",\"notes\":\"Recent coffee data is exposed through Cloud statistics on ESP32-S3.\"},"
+        "\"recentCoffee\":{\"transport\":\"cloud\",\"preferredTransport\":\"cloud\",\"fallbackTransport\":null,\"available\":%s,\"latencyClass\":\"%s\",\"risk\":\"low\",\"requiresConfirmation\":false,\"validationStatus\":\"%s\",\"notes\":\"Recent coffee data is exposed through Cloud statistics on this Hub.\"},"
         "\"schedule\":{\"transport\":\"cloud\",\"preferredTransport\":\"cloud\",\"fallbackTransport\":null,\"available\":%s,\"latencyClass\":\"%s\",\"risk\":\"low\",\"requiresConfirmation\":false,\"validationStatus\":\"%s\",\"notes\":\"GET /machine/schedule reads Cloud schedule coverage.\"},"
         "\"machineFirmware\":{\"transport\":\"cloud\",\"preferredTransport\":\"cloud\",\"fallbackTransport\":null,\"available\":%s,\"latencyClass\":\"%s\",\"risk\":\"low\",\"requiresConfirmation\":false,\"validationStatus\":\"%s\",\"notes\":\"GET /diagnostics/firmware reads machine firmware status from Cloud.\"},"
         "\"recentCommands\":{\"transport\":\"local\",\"preferredTransport\":\"local\",\"fallbackTransport\":null,\"available\":true,\"latencyClass\":\"local-http\",\"risk\":\"low\",\"requiresConfirmation\":false,\"validationStatus\":\"local-endpoint-available\",\"notes\":\"GET /diagnostics/recent-commands returns recent Hub command results.\"},"
@@ -867,19 +870,19 @@ const char *hub_state_capabilities_json(void)
         cloud_read_latency,
         cloud_read_status,
         cloud_control_transport,
-        cloud_control_available,
+        bbw_control_available,
         cloud_control_latency,
         cloud_control_status,
         cloud_control_transport,
-        cloud_control_available,
+        bbw_control_available,
         cloud_control_latency,
         cloud_control_status,
         cloud_control_transport,
-        cloud_control_available,
+        bbw_control_available,
         cloud_control_latency,
         cloud_control_status,
         cloud_control_transport,
-        cloud_control_available,
+        bbw_control_available,
         cloud_control_latency,
         cloud_control_status,
         ble_first_transport,
@@ -954,7 +957,7 @@ const char *hub_state_transports_json(void)
         body,
         sizeof(body),
         "{"
-        "\"hub\":{\"status\":\"online\",\"source\":\"esp32-s3\"},"
+        "\"hub\":{\"status\":\"online\",\"source\":\"" LAMABUDDY_TRANSPORT_SOURCE "\"},"
         "\"wifi\":{\"status\":\"%s\",\"configured\":%s,\"ip\":\"%s\"},"
         "\"cloud\":{\"status\":\"%s\",\"configured\":%s,\"authenticated\":%s,\"machineSelected\":%s,\"bleAuthTokenCached\":%s,\"liveValidationRequired\":%s},"
         "\"ble\":{\"status\":\"%s\",\"configured\":%s,\"tokenConfigured\":%s,\"deviceConfigured\":%s,\"readsValidated\":%s,\"writesValidated\":%s}"
@@ -1000,6 +1003,8 @@ const char *hub_state_cloud_diagnostics_json(void)
         "\"bleAuthTokenCached\":%s,"
         "\"hasCachedSnapshot\":%s,"
         "\"refreshPending\":%s,"
+        "\"officialAppCheckSuggested\":%s,"
+        "\"policyAcceptanceRequired\":%s,"
         "\"installationIdentitySha256\":%s%s%s,"
         "\"authRefreshSuccessCount\":%lu,"
         "\"authRefreshFailureCount\":%lu,"
@@ -1017,6 +1022,8 @@ const char *hub_state_cloud_diagnostics_json(void)
         hub_cloud_ble_token_cached() ? "true" : "false",
         hub_cloud_has_cached_snapshot() ? "true" : "false",
         hub_cloud_refresh_pending() ? "true" : "false",
+        hub_cloud_app_check_suggested() ? "true" : "false",
+        hub_cloud_policy_acceptance_required() ? "true" : "false",
         has_installation_identity ? "\"" : "",
         has_installation_identity ? installation_identity_sha256 : "null",
         has_installation_identity ? "\"" : "",
@@ -1269,7 +1276,7 @@ const char *hub_state_start_slow_cloud_read_json(const char *kind_name, int days
 
 const char *hub_state_slow_cloud_reads_json(void)
 {
-    static char body[2048];
+    static EXT_RAM_BSS_ATTR char body[6144];
     bool running[3] = {0};
     bool valid[3] = {0};
     int days[3] = {0};
@@ -1317,7 +1324,7 @@ const char *hub_state_slow_cloud_reads_json(void)
         ? "{\"deferred\":true}"
         : hub_cloud_readonly_diagnostics_json();
 
-    snprintf(
+    int written = snprintf(
         body,
         sizeof(body),
         "{"
@@ -1355,6 +1362,7 @@ const char *hub_state_slow_cloud_reads_json(void)
         (unsigned long)success_count[SLOW_CLOUD_READ_FIRMWARE],
         cloud_http_diagnostics
     );
+    if (written < 0 || (size_t)written >= sizeof(body)) return "{\"error\":\"diagnosticsTooLarge\"}";
     return body;
 }
 

@@ -1,4 +1,5 @@
 #include "hub_cloud_websocket.h"
+#include "hub_grinder_standby.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -57,6 +58,7 @@ typedef enum {
     WS_RUNTIME_BACKOFF,
     WS_RUNTIME_CIRCUIT_OPEN,
     WS_RUNTIME_STOPPING,
+    WS_RUNTIME_GRINDER_STANDBY,
 } websocket_runtime_state_t;
 
 typedef struct {
@@ -155,6 +157,8 @@ static const char *runtime_state_name(websocket_runtime_state_t state)
     switch (state) {
     case WS_RUNTIME_DISABLED:
         return "disabled";
+    case WS_RUNTIME_GRINDER_STANDBY:
+        return "grinder_standby";
     case WS_RUNTIME_WAITING_AUTH:
         return "waiting_auth";
     case WS_RUNTIME_RESOURCE_BLOCKED:
@@ -996,6 +1000,7 @@ static bool selection_still_matches(void)
 static void supervisor_task(void *parameter)
 {
     (void)parameter;
+    bool guard_deferred = false;
     while (true) {
         update_supervisor_stack_watermark();
         process_pending_observations();
@@ -1020,6 +1025,7 @@ static void supervisor_task(void *parameter)
         portEXIT_CRITICAL(&runtime_lock);
 
         if (!config.enabled) {
+            guard_deferred = false;
             if (client != NULL) {
                 stop_client();
             }
@@ -1028,6 +1034,30 @@ static void supervisor_task(void *parameter)
             continue;
         }
 
+        if (hub_grinder_standby_active()) {
+            if (client != NULL) stop_client();
+            /* An intentional early close must not look like a boot crash at the next restart. */
+            if (boot_guard_armed && current_stack_flash_safe()
+                && hub_config_set_cloud_websocket_boot_guard(false) == ESP_OK) {
+                portENTER_CRITICAL(&runtime_lock);
+                runtime.boot_guard_armed = false;
+                portEXIT_CRITICAL(&runtime_lock);
+                guard_deferred = true;
+            }
+            set_state(WS_RUNTIME_GRINDER_STANDBY);
+            (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000));
+            continue;
+        }
+        if (guard_deferred) {
+            if (!current_stack_flash_safe() || hub_config_set_cloud_websocket_boot_guard(true) != ESP_OK) {
+                (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000));
+                continue;
+            }
+            portENTER_CRITICAL(&runtime_lock);
+            runtime.boot_guard_armed = true;
+            portEXIT_CRITICAL(&runtime_lock);
+            guard_deferred = false;
+        }
         if (client != NULL && !selection_still_matches()) {
             portENTER_CRITICAL(&runtime_lock);
             runtime.machine_selection_changed = true;

@@ -2,11 +2,24 @@
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
+> **S31 recipe weights (2026-12-08).** Each new grind checks the machine's current
+> A/B presets against that recipe's target. [What changed and field results](docs/MOSAICO.md#recipe-weight-field-comparison)
+>
+> **S31 update (2026-11-01):** build `96c43cd7` passed physical sleep/wake
+> readiness and one real 20 g recipe-follow cup, with acknowledged 19.4 g / 38.148 s
+> feedback. See [recovery screens](docs/GALLERY.md#s31-wake-recovery--480--480)
+> and [exact-build evidence](docs/MOSAICO.md#wake-readiness-on-the-home-screen).
+>
+> **New hardware support (2026-10-28):** experimental ESP-Mosaico / ESP32-S31
+> support is on [`manes/s31`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31).
+> See the [Mosaico guide](docs/MOSAICO.md) for its 480 × 480 display, 16 MB PSRAM,
+> separate SDK and validation limits. The overview below retains its earlier S3 scope.
+
 # gbs-anywhere ESP32-S3
 
 **Mühle, Espressomaschine und Kaffeeablauf — auf einem ESP32-S3.**
 
-[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
+[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=manes%2Fs31)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
 [![Lizenz: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-53694d)](LICENSE)
 [![Plattform: ESP32-S3](https://img.shields.io/badge/platform-ESP32--S3-53694d)](docs/COMPATIBILITY.md)
 [![Status: experimentell](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
@@ -16,11 +29,9 @@
   <img src="docs/images/project-cover.png" alt="Native AMOLED-Oberfläche mit synthetischen Demodaten.">
 </picture>
 
-**ESP32-S3 · Headless** · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · **ESP-Mosaico S31**
 
-`main` · `sh firmware/integrated/tools/build-integrated.sh headless`
-
-**ESP-Mosaico / ESP32-S31 owners.** The S31 branch follows the target from each grinder recipe and checks the machine's A/B presets. [S31 setup and recipe-weight field results](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/s31/docs/MOSAICO.md#recipe-weight-field-comparison)
+`manes/s31` · `sh firmware/integrated/tools/build-integrated.sh mosaico`
 
 Mahlkönig-Generic-WiFi-Rückmeldung und La-Marzocco-Cloud-Anbindung ohne dauerhaft
 laufenden Computer, Container oder NAS. Zur Wahl stehen eine kleine Bridge ohne

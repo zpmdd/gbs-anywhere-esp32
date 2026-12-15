@@ -1,8 +1,10 @@
 #include "hub_state_keeper.h"
+#include "hub_grinder_standby.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -10,6 +12,12 @@
 #include "freertos/task.h"
 #include "hub_ble.h"
 #include "hub_cloud.h"
+#include "hub_features.h"
+#ifdef HUB_AMOLED_216
+#include "esp_heap_caps.h"
+#include "hub_command_coordinator.h"
+#include "hub_grinder.h"
+#endif
 #include "hub_state.h"
 #include "hub_wifi.h"
 
@@ -26,9 +34,6 @@ static const uint32_t IDLE_THRESHOLD_MS = 1800000;
 static const uint32_t IDLE_INTERVAL_MS = 3600000;
 static const uint32_t LOCAL_STATE_POLL_MS = 30000;
 static const uint32_t CONNECTION_RECOVERY_INTERVAL_MS = 60000;
-static const uint32_t SCALE_INTERVAL_MS = 30000;
-static const uint32_t SCALE_BUSY_RETRY_MS = 5000;
-static const uint32_t SCALE_RETRY_INTERVALS_MS[] = {60000, 120000, 240000, 300000};
 
 #define HUB_STATE_KEEPER_NOTIFY_TOUCH BIT0
 #define HUB_STATE_KEEPER_NOTIFY_RECOVERY BIT1
@@ -120,6 +125,38 @@ static uint32_t ready_interval_ms(int64_t now, int64_t activity_ms, int64_t acti
     return STABLE_INTERVAL_MS;
 }
 
+#ifdef HUB_AMOLED_216
+typedef struct {
+    hub_machine_selection_identity_t binding;
+    int64_t next_ms;
+} scale_battery_reads_t;
+
+static void scale_battery_tick(scale_battery_reads_t *reads,
+                               const hub_cloud_snapshot_status_t *status, bool cloud_due)
+{
+    if (!hub_features_scale_enabled()) return;
+    hub_machine_selection_identity_t binding = {0};
+    if (hub_config_get_machine_selection_identity(&binding) != ESP_OK) return;
+    int64_t now = now_ms();
+    if (reads->binding.generation != binding.generation
+        || strcmp(reads->binding.serial_number, binding.serial_number)) {
+        *reads = (scale_battery_reads_t){.binding = binding, .next_ms = now + 90000};
+    }
+    // Reuse ordinary observations, including explicit disconnection, before polling again.
+    int64_t due = reads->next_ms;
+    if (status->scale_observed_ms > 0 && status->scale_observed_ms <= now
+        && status->scale_observed_ms + 180000 > due) due = status->scale_observed_ms + 180000;
+    if (cloud_due || now < due) return;
+    if (!status->is_ready || status->refresh_pending || !hub_wifi_station_has_ip()
+        || hub_command_idle_background_deferred() || hub_grinder_busy()) return;
+    bool attempted = false;
+    (void)hub_cloud_refresh_scale(&attempted);
+    // An in-flight TLS read cannot be preempted; throttle failures as well as successes.
+    reads->next_ms = now_ms() + (attempted ? 180000 : 30000);
+}
+
+#endif
+
 static void hub_state_keeper_task(void *arg)
 {
     (void)arg;
@@ -146,11 +183,18 @@ static void hub_state_keeper_task(void *arg)
     size_t cold_attempt = 0;
     int64_t last_attempt_ms = 0;
     bool was_snapshot_ready = false;
-    int64_t scale_observed_ms = 0;
-    int64_t scale_retry_due_ms = 0;
-    size_t scale_failures = 0;
+#ifdef HUB_AMOLED_216
+    scale_battery_reads_t scale_reads = {0};
+    int64_t observation_retry_ms = 0;
+    bool token_retry_deferred = false;
+#endif
 
     while (true) {
+        if (hub_grinder_standby_active()) {
+            uint32_t bits;
+            (void)xTaskNotifyWait(0, UINT32_MAX, &bits, pdMS_TO_TICKS(2000));
+            continue;
+        }
         if (hub_state_process_pending_slow_cloud_read()) {
             continue;
         }
@@ -176,10 +220,25 @@ static void hub_state_keeper_task(void *arg)
             ? cold_interval_ms(cold_attempt)
             : ready_interval_ms(now, activity_ms, active_ms,
                 hub_ble_has_cached_state() && !status.is_connected);
+#ifdef HUB_AMOLED_216
+        bool observe_boilers = status.has_cached_snapshot
+            && (!status.is_connected || !status.has_complete_bbw || status.boiler_warmup_pending);
+        // Discover power-on without BLE and keep warm-up snapshots inside their five-minute freshness window.
+        if (observe_boilers && interval_ms > 120000) interval_ms = 120000;
+#endif
 
         bool initial_attempt = last_attempt_ms == 0;
-        int64_t cadence_due_ms = initial_attempt ? now : last_attempt_ms + interval_ms;
+        int64_t cadence_due_ms = initial_attempt || recovery ? now : last_attempt_ms + interval_ms;
+#ifdef HUB_AMOLED_216
+        if ((observe_boilers || recovery) && observation_retry_ms > cadence_due_ms) cadence_due_ms = observation_retry_ms;
+#endif
         int64_t token_due_ms = hub_cloud_token_renewal_due_ms();
+        int64_t renewal_due_ms = token_due_ms;
+#ifdef HUB_AMOLED_216
+        // An already-due renewal rejected by the same lock must not spin; keep Cloud's deadline intact.
+        if (token_retry_deferred && renewal_due_ms > 0 && renewal_due_ms < observation_retry_ms)
+            renewal_due_ms = observation_retry_ms;
+#endif
         int64_t next_due_ms = cadence_due_ms;
         /*
          * Token renewal is independent from machine snapshot readiness.
@@ -187,49 +246,27 @@ static void hub_state_keeper_task(void *arg)
          * cadence for hours; ignoring token_due_ms in that state creates a
          * gap where Cloud controls fail until the next cold refresh.
          */
-        if (token_due_ms > 0 && token_due_ms < next_due_ms) {
-            next_due_ms = token_due_ms;
+        if (renewal_due_ms > 0 && renewal_due_ms < next_due_ms) {
+            next_due_ms = renewal_due_ms;
         }
-        bool due = initial_attempt || recovery || now >= next_due_ms;
+        bool due = now >= next_due_ms;
+#ifdef HUB_AMOLED_216
+        scale_battery_tick(&scale_reads, &status,
+            due || (token_due_ms > 0 && token_due_ms <= now + 5000));
+        now = now_ms();
+        due = due || now >= next_due_ms;
+        if (due && !initial_attempt && ((observe_boilers && !recovery)
+                || (recovery && observation_retry_ms > 0))
+            && !(token_due_ms > 0 && now >= token_due_ms)
+            && (!hub_wifi_station_has_ip() || (status.refresh_pending && !recovery)
+                || hub_command_idle_background_deferred() || hub_grinder_busy()
+                || heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) < 4096)) {
+            due = false;
+            next_due_ms = now + LOCAL_STATE_POLL_MS;
+            if (renewal_due_ms > 0 && renewal_due_ms < next_due_ms) next_due_ms = renewal_due_ms;
+        }
+#endif
         if (!due) {
-            if (status.scale_observed_ms != scale_observed_ms) {
-                scale_observed_ms = status.scale_observed_ms;
-                if (scale_observed_ms > 0) {
-                    scale_retry_due_ms = 0;
-                    scale_failures = 0;
-                }
-            }
-            bool scale_eligible = snapshot_ready
-                && (status.is_connected || hub_ble_has_cached_state());
-            if (scale_eligible) {
-                int64_t scale_due_ms = scale_observed_ms > 0
-                    ? scale_observed_ms + SCALE_INTERVAL_MS : now;
-                if (scale_retry_due_ms > scale_due_ms) {
-                    scale_due_ms = scale_retry_due_ms;
-                }
-                if (now >= scale_due_ms) {
-                    // Reuse the keeper only between full refreshes; controls retain IO priority.
-                    esp_err_t err = hub_cloud_refresh_scale();
-                    uint32_t retry_ms = SCALE_INTERVAL_MS;
-                    if (err == ESP_ERR_INVALID_STATE) {
-                        retry_ms = SCALE_BUSY_RETRY_MS;
-                    } else if (err != ESP_OK) {
-                        size_t last = sizeof(SCALE_RETRY_INTERVALS_MS)
-                            / sizeof(SCALE_RETRY_INTERVALS_MS[0]) - 1;
-                        retry_ms = SCALE_RETRY_INTERVALS_MS[scale_failures];
-                        if (scale_failures < last) {
-                            scale_failures++;
-                        }
-                    } else {
-                        scale_failures = 0;
-                    }
-                    scale_retry_due_ms = now_ms() + retry_ms;
-                    continue;
-                }
-                if (scale_due_ms < next_due_ms) {
-                    next_due_ms = scale_due_ms;
-                }
-            }
             uint32_t wait_ms = (uint32_t)(next_due_ms - now);
             if (wait_ms > LOCAL_STATE_POLL_MS) {
                 wait_ms = LOCAL_STATE_POLL_MS;
@@ -241,9 +278,28 @@ static void hub_state_keeper_task(void *arg)
         }
 
         bool recovery_wake = consume_recovery_request();
+#ifdef HUB_AMOLED_216
+        int64_t previous_attempt_ms = last_attempt_ms;
+        int64_t previous_refresh_ms = hub_cloud_last_refresh_ms();
+#endif
         last_attempt_ms = now_ms();
         uint32_t refresh_ticket = hub_cloud_refresh_request_generation();
         esp_err_t err = hub_cloud_refresh();
+#ifdef HUB_AMOLED_216
+        if (err == ESP_ERR_INVALID_STATE && hub_cloud_last_refresh_ms() == previous_refresh_ms
+            && (recovery_wake || (observe_boilers && !initial_attempt
+                && !(token_due_ms > 0 && last_attempt_ms >= token_due_ms)
+                && !hub_cloud_refresh_is_running()))) {
+            // Preserve the ticket: a busy TLS owner has not performed this requested refresh.
+            token_retry_deferred = token_due_ms > 0 && last_attempt_ms >= token_due_ms;
+            last_attempt_ms = previous_attempt_ms;
+            observation_retry_ms = now_ms() + LOCAL_STATE_POLL_MS;
+            if (recovery_wake) hub_state_keeper_request_recovery();
+            continue;
+        }
+        observation_retry_ms = 0;
+        token_retry_deferred = false;
+#endif
         if (err == ESP_ERR_INVALID_STATE && hub_cloud_refresh_is_running()) {
             vTaskDelay(pdMS_TO_TICKS(250));
             hub_state_keeper_request_recovery();

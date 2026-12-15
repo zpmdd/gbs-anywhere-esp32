@@ -11,6 +11,7 @@
 #include "hub_cloud_websocket.h"
 #include "hub_command_coordinator.h"
 #include "hub_config.h"
+#include "hub_features.h"
 #include "hub_event_log.h"
 #include "hub_http.h"
 #include "hub_https.h"
@@ -22,9 +23,13 @@
 #include "hub_state_keeper.h"
 #include "hub_version.h"
 #include "hub_wifi.h"
+#ifdef HUB_MOSAICO
+#include "gbs_board_amoled216.h"
+#endif
 
 #ifdef HUB_GRINDER
 #include "hub_grinder.h"
+#include "hub_onboarding.h"
 #endif
 #ifdef HUB_TOUCHSCREEN
 #include "gbs_display.h"
@@ -53,6 +58,9 @@ static void configure_json_allocator(void)
 
 void app_main(void)
 {
+#ifdef HUB_MOSAICO
+    gbs_board_mosaico_check_wake();
+#endif
     configure_json_allocator();
 
     esp_chip_info_t chip_info;
@@ -60,8 +68,8 @@ void app_main(void)
     hub_runtime_resources_t resources;
     hub_runtime_resources_snapshot(&resources);
 
-    ESP_LOGI(TAG, "LamaBuddy ESP32-S3 Hub booting");
-    ESP_LOGI(TAG, "chip=esp32s3 cores=%d", chip_info.cores);
+    ESP_LOGI(TAG, "%s booting", LAMABUDDY_MDNS_INSTANCE);
+    ESP_LOGI(TAG, "chip=" LAMABUDDY_CHIP_NAME " cores=%d", chip_info.cores);
     uint32_t flash_bytes=0;
     esp_flash_get_size(NULL,&flash_bytes);
     ESP_LOGI(TAG, "flash_bytes=%lu", (unsigned long)flash_bytes);
@@ -82,6 +90,8 @@ void app_main(void)
     hub_event_log_record("boot", "appStart", true, LAMABUDDY_FIRMWARE_VERSION);
 
     ESP_ERROR_CHECK(hub_config_init());
+    esp_err_t feature_error = hub_features_init();
+    if (feature_error != ESP_OK) ESP_LOGW(TAG, "Optional features disabled: %s", esp_err_to_name(feature_error));
     /*
      * Neither Wi-Fi nor Bluetooth RF entropy is available yet. Keep the
      * bootloader hardware entropy source active across both first-run bearer
@@ -157,6 +167,8 @@ void app_main(void)
         }
     }
 #ifdef HUB_GRINDER
+    esp_err_t onboarding_err = hub_onboarding_start();
+    if(onboarding_err!=ESP_OK) ESP_LOGW(TAG,"USB setup unavailable: %s",esp_err_to_name(onboarding_err));
     esp_err_t grinder_err=hub_grinder_start();
     if(grinder_err!=ESP_OK) ESP_LOGW(TAG,"Grinder unavailable: %s",esp_err_to_name(grinder_err));
 #endif

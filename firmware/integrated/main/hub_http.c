@@ -40,9 +40,11 @@
 #include "hub_ota.h"
 #ifdef HUB_GRINDER
 #include "hub_grinder.h"
+#include "hub_onboarding.h"
 #endif
 #ifdef HUB_TOUCHSCREEN
 #include "gbs_display.h"
+#include "gbs_smart_steam.h"
 #endif
 #include "hub_security.h"
 #include "hub_state.h"
@@ -901,7 +903,7 @@ static esp_err_t health_handler(httpd_req_t *req)
         "\"firmwareVersion\":\"%s\","
         "\"firmwareBuildId\":\"%s\","
         "\"firmwareBuildIdAlgorithm\":\"%s\","
-        "\"chip\":\"esp32s3\","
+        "\"chip\":\"" LAMABUDDY_CHIP_NAME "\","
         "\"cores\":%d,"
         "\"flashMB\":%lu,"
         "\"psramMB\":%lu,"
@@ -2575,7 +2577,7 @@ static esp_err_t grinder_recipe_probe_handler(httpd_req_t *req)
 static esp_err_t display_diagnostics_handler(httpd_req_t *req)
 {
     if(require_authorized(req)!=ESP_OK) return ESP_OK;
-    char body[512];
+    char body[2048];
     httpd_resp_set_hdr(req,"Cache-Control","no-store");
     return gbs_display_diagnostics_json(body,sizeof(body))?hub_routes_send_json(req,body):
         hub_routes_send_service_unavailable(req,"display diagnostics unavailable");
@@ -2592,12 +2594,41 @@ static esp_err_t display_frame_handler(httpd_req_t *req)
     httpd_resp_set_type(req,"application/octet-stream");
     httpd_resp_set_hdr(req,"Cache-Control","no-store");
     httpd_resp_set_hdr(req,"X-Display-Format","RGB565LE");
+    char width[8],height[8];
+    snprintf(width,sizeof(width),"%u",(unsigned)GBS_DISPLAY_WIDTH);
+    snprintf(height,sizeof(height),"%u",(unsigned)GBS_DISPLAY_HEIGHT);
+    httpd_resp_set_hdr(req,"X-Display-Width",width);
+    httpd_resp_set_hdr(req,"X-Display-Height",height);
     esp_err_t err=httpd_resp_send(req,frame,GBS_DISPLAY_FRAME_BYTES);
     free(frame); return err;
 }
 #endif
 
+#ifdef HUB_TOUCHSCREEN
+static esp_err_t smart_steam_handler(httpd_req_t *req)
+{
+    if(require_authorized(req)!=ESP_OK) return ESP_OK;
+    if(req->method==HTTP_POST) {
+        char body[768];
+        if(read_json_body(req,body,sizeof(body))!=ESP_OK) return hub_routes_send_bad_request(req,"enabled required");
+        cJSON *json=cJSON_ParseWithOpts(body,NULL,true);
+        esp_err_t err=hub_onboarding_steam_apply(json);
+        cJSON_Delete(json);
+        if(err==ESP_ERR_INVALID_ARG) return hub_routes_send_bad_request(req,"use two non-overlapping same-day windows and a valid UTC offset");
+        if(err!=ESP_OK) return hub_routes_send_service_unavailable(req,"setting not saved or steam command in progress");
+    }
+    char body[640];
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    return gbs_smart_steam_json(body,sizeof(body))?hub_routes_send_json(req,body):
+        hub_routes_send_service_unavailable(req,"smart steam unavailable");
+}
+#endif
+
 static const hub_http_route_t HUB_HTTP_ROUTES[] = {
+#ifdef HUB_TOUCHSCREEN
+    {"/controls/steam-policy", HTTP_GET, smart_steam_handler, false},
+    {"/controls/steam-policy", HTTP_POST, smart_steam_handler, false},
+#endif
 #ifdef HUB_TOUCHSCREEN
     {"/diagnostics/display", HTTP_GET, display_diagnostics_handler, false},
     {"/diagnostics/display/frame", HTTP_GET, display_frame_handler, false},
@@ -2660,6 +2691,9 @@ static const hub_http_route_t HUB_HTTP_ROUTES[] = {
     {"/controls/schedule", HTTP_POST, schedule_control_handler, false},
 };
 
+_Static_assert(sizeof(HUB_HTTP_ROUTES) / sizeof(HUB_HTTP_ROUTES[0])
+    <= HUB_HTTP_MAX_URI_HANDLERS, "HTTP route capacity is too small");
+
 bool hub_http_local_lock(void)
 {
     return route_dispatch_mutex && xSemaphoreTake(route_dispatch_mutex, pdMS_TO_TICKS(100)) == pdTRUE;
@@ -2706,11 +2740,6 @@ esp_err_t hub_http_register_routes(
     if (route_dispatch_mutex == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    if ((sizeof(HUB_HTTP_ROUTES) / sizeof(HUB_HTTP_ROUTES[0]))
-        > HUB_HTTP_MAX_URI_HANDLERS) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
     for (size_t index = 0; index < sizeof(HUB_HTTP_ROUTES) / sizeof(HUB_HTTP_ROUTES[0]); index++) {
         const hub_http_route_t *route = &HUB_HTTP_ROUTES[index];
         if (transport == HUB_HTTP_TRANSPORT_HTTPS_V2 && route->legacy_only) {

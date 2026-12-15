@@ -1,4 +1,4 @@
-# One ESP32-S3: Hub, grinder and native touchscreen
+# One ESP32: Hub, grinder and native touchscreen
 
 The application in [`firmware/integrated`](../firmware/integrated) runs coffee
 controls, Generic WiFi feedback, the native display and LAN OTA on one board.
@@ -12,6 +12,24 @@ always-on computer is needed at runtime. La Marzocco Cloud is still required.
 | --- | --- | --- | --- |
 | `touchscreen` | Waveshare ESP32-S3-Touch-LCD-1.69, 16 MB / 8 MB octal | `build-integrated` | `0x15000` |
 | `headless` | ESP32-S3, 8 MB / 8 MB octal | `build-integrated-headless` | `0x6000` |
+| `amoled216` (experimental) | Waveshare ESP32-S3-Touch-AMOLED-2.16, 16 MB / 8 MB octal | `build-integrated-amoled216` | `0x15000` |
+| `mosaico` (experimental) | ESP-Mosaico ESP32-S31, 16 MB NOR / 16 MB PSRAM | `build-integrated-mosaico` | `0x15000` |
+
+Choose the [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216), or [S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) branch for a display board. Use [main](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) for a headless ESP32-S3.
+
+The AMOLED profile is a separate 480 x 480 adaptation with CO5300/CST9220,
+AXP2101 power telemetry, QMI8658 orientation and optional short audio cues.
+See [AMOLED local validation and hardware boundaries](AMOLED216.md). Its
+device model is `lamabuddy-esp32s3-amoled216`; it is not a drop-in image for
+the LCD or headless board. Field validation covers rotation/touch, power cycles,
+scale battery retention and real cups; the latest display fix has separate
+local and startup evidence. See the profile's exact-build validation status.
+
+ESP-Mosaico shares the 480 x 480 interface and workflow with its own board
+driver, BMI270, read-only BQ27220 and ES8311 audio. Its model is
+`lamabuddy-esp32s31-mosaico`. It requires its S31 SDK and partition table;
+equal screen resolution does not make the S3 binary compatible. See
+[Mosaico installation and validation](MOSAICO.md).
 
 The touchscreen is 240 x 280, with **USB-C on the right**. ST7789 pins are
 DC4/CS5/SCLK6/MOSI7/RST8/BL15; CST816 pins are SDA11/SCL10/RST13/INT14.
@@ -27,8 +45,8 @@ older Cloud snapshot from silently clearing the selected weight.
 
 ## Build and local checks
 
-Install ESP-IDF **5.5.4** with the ESP32-S3 toolchain, matching the pinned public
-CI image. The field binary used a local 5.5.4-based checkout; public rebuilding
+For the S3 profiles, install ESP-IDF **5.5.4** with the ESP32-S3 toolchain,
+matching the pinned public CI image. The field binary used a local 5.5.4-based checkout; public rebuilding
 is separate from that exact-binary acceptance. ESP-IDF 5.5.0 lacks a transport API used by
 the pinned WebSocket component and cannot build this application. Host checks need a C compiler,
 Python from the IDF environment and zlib development headers (`zlib1g-dev` on
@@ -41,7 +59,24 @@ sh tools/check-integrated.sh
 sh tools/build-integrated.sh touchscreen
 # Use this instead for the integrated headless board:
 sh tools/build-integrated.sh headless
+# Compile the new AMOLED board without contacting hardware:
+sh tools/build-integrated.sh amoled216
 ```
+
+For `mosaico`, select the S31 branch and export its separate **ESP-IDF 6.2 preview**
+checkout, at the revision documented in [MOSAICO.md](MOSAICO.md). From
+`firmware/integrated`, run:
+
+```sh
+sh tools/build-integrated.sh mosaico
+sh tools/check-integrated.sh
+```
+
+The first S31 build downloads the managed cJSON sources needed by the host
+checks. Use separate shells for the two SDK environments. Build directories
+have separate configuration, but `managed_components` and the dependency lock
+belong to the source checkout: do not build S3 and S31 concurrently there.
+Use separate source copies for parallel cross-target regression builds.
 
 `sdkconfig` is scoped to each build directory. The dependency lock is included;
 no private checkout, asset cache or pre-generated local build directory is
@@ -54,7 +89,7 @@ select this integrated application.
 ## First installation and identity handover
 
 Initial pairing remains an upstream desktop task. Follow the root
-[pairing/export instructions](../README.md#migrating-from-docker), using an
+[pairing/export instructions](COMPANION.md#migrating-from-docker), using an
 upstream version with PR15's recovery fixes. Keep a single active client:
 stop the previous bridge before the new board takes over its imported identity,
 and stop all clients during any pairing recovery quiet period.
@@ -74,19 +109,24 @@ python firmware/integrated/tools/prepare-integrated-nvs.py \
   --profile touchscreen --include-cloud --include-grinder
 ```
 
-For a new headless installation, use `--profile headless` and a different output
-directory. The generator creates a fresh Hub token and imports the retired
-Cloud/pairing identity, with grinder mode initially **monitor**. It writes a
+For another board, use its matching `--profile headless`, `--profile amoled216`
+or `--profile mosaico` and a different output directory. The generator creates
+a fresh Hub token and imports the retired Cloud/pairing identity, with grinder
+mode initially **monitor**. It writes a
 0700 directory with 0600 files and never opens a serial port. Do not import the
 identity while another client is still using it.
 
 The generated `nvs.bin` belongs at offset `0x9000` in the selected integrated
 partition table. After backing up the intended board, install its matching
 bootloader/partition/application through USB using `idf.py -B <build-directory>
--p <port> flash`, then write that profile's generated NVS at `0x9000` and reboot.
+-p <port> flash` (add `--preview` for Mosaico), then write that profile's
+generated NVS at `0x9000` and reboot.
 The lightweight companion's NVS image and partition layout are different.
 The touchscreen application slots start at `0x30000`, `0x430000`, `0x830000`;
-the headless slots start at `0x20000`, `0x220000`, `0x420000`.
+the headless slots start at `0x20000`, `0x220000`, `0x420000`. Mosaico uses
+three 5 MB slots at `0x30000`, `0x530000`, `0xa30000`; follow its
+[initial-install guide](MOSAICO.md). Application-only OTA cannot change a chip
+target or partition layout.
 
 Never use this initial NVS import for an application update: it would replace
 configuration and journal state. The public development profiles do not arm
@@ -98,8 +138,9 @@ LAN HTTP, not a public internet service.
 ## Confirm setup and enable recipe following
 
 The touchscreen advertises `lamabuddy-touch.local:8787`; headless advertises
-`lamabuddy-integrated.local:8787`. Authenticate with the generated token using
-the existing `Authorization: Bearer` API. Verify the model and selected machine
+`lamabuddy-integrated.local:8787`, S3 AMOLED `lamabuddy-amoled216.local:8787`
+and Mosaico `lamabuddy-mosaico.local:8787`. Authenticate with the generated
+token using the existing `Authorization: Bearer` API. Verify the model and selected machine
 before enabling controls. Configuration requests should be made from a private
 client that does not print tokens or passwords.
 
@@ -121,26 +162,31 @@ client that does not print tokens or passwords.
 Unix time; zero means no valid connection observation. Compare it with the same
 device's uptime and never carry it across reboot or machine selection.
 
-The shared keeper makes one Dashboard GET every 30 seconds while a complete
-machine snapshot is available and Cloud or local BLE indicates connectivity.
-Full refresh and token renewal retain their existing schedule. Control preflight
-reads publish scale fields immediately without renewing temperature or preset
-freshness. GET `/machine/state` itself does no Cloud IO.
+The LCD/headless keeper retains its original full-refresh and token-renewal schedule;
+there is no additional periodic scale GET. Existing successful Dashboard reads
+and control preflight reads publish scale fields, with control preflight
+publication leaving temperature and preset freshness unchanged. The touchscreen
+still offers a coalesced manual refresh through the existing Cloud owner.
+GET `/machine/state` itself does no Cloud IO. An idle observation can expire
+before the next existing refresh; the UI then shows unavailable or expired data.
 
-Observations expire at 60 seconds. Missing/invalid connection fields, an offline
+LCD/headless observations expire at 60 seconds. Missing/invalid connection fields, an offline
 machine or expired observations produce `null` scale values instead of a stale
 online/offline claim. Battery and calibration are shown only for a fresh connected
 scale; battery must be finite and within 0..100. The two connection fields retain
 their separate upstream meanings, with BBW connection taking precedence for
 battery availability. This is Cloud-observed state, not direct scale telemetry.
 
-The refresh uses the existing shared IO owner, one HTTP attempt with a 4-second
-timeout, PSRAM context allocation and internal-heap admission. Pending controls
-defer it; busy retries wait 5 seconds and other failures back off from 60 to 300
-seconds. An already-started GET can finish before a newly arriving command.
-An authorized 1.69-inch OTA and physical off/on/off cycle passed on build
-`b923fa91`; see the [exact-build acceptance record](SCALE_STATE_ACCEPTANCE.md).
-Long-duration operation, hardware fault cases and other-board acceptance remain open.
+The standalone `hub_cloud_refresh_scale()` API has no automatic LCD/headless
+caller. Its optional one-GET path still uses the shared IO owner and foreground
+admission checks. Removing the extra scale cadence restores the existing
+scheduling boundary; it does not establish control latency or scale power-state
+acceptance on the current board. Record those results against the installed build.
+
+S3 AMOLED and Mosaico use the shared AMOLED policy: five-minute connection
+freshness, retained battery history and bounded idle accessory reads. See
+[AMOLED scale observations](AMOLED216.md#interface-and-device-state) for that
+policy; the S3 board's battery-session results are not S31 acceptance.
 
 Recipe following is opt-in. After successful `brewAccept` of a fresh grind,
 the worker performs one Owner-authenticated ordinary log export. It validates
@@ -148,17 +194,80 @@ ZIP sizes/CRC, streams the CSV and uniquely matches the task's `grind_uuid`,
 successful grind and GbS-enabled row before using `recipe_brew_weight` (mg).
 It does not use the last row, a hardcoded handle map or an external database.
 
-The matched target reuses an existing equal-weight Dose if possible; otherwise
-it uses the guarded quick-weight path. A fresh Dashboard read checks preset
-identity and machine availability before writing. Manual weight changes cancel
-automatic work. The write window is the first 15 seconds of the task, with at
-most 8 seconds per command; the 180-second countdown waits for the shot result.
-Unknown outcomes are not automatically replayed.
+The recipe target may change on every grind. The bridge accepts whole grams
+from 1 to 200. After matching the grind, it reads the selected machine's
+Dashboard under the same command lock it uses for the write. It selects Dose A
+or B when its stored weight matches the target. If both match, an explicitly
+active dose takes priority. If neither matches, it selects A and updates its
+weight, carrying B's exact value into the paired write. An explicit, fresh
+online reading of the active dose can save the selection write. If that dose
+already holds the target, one read can finish the operation. A generic or
+missing mode still requires a selection write.
+
+The first attempt starts as soon as the grinder log matches. After a complete
+HTTP 412 with an empty body, the automatic worker can wait four seconds for a
+second attempt, then eight seconds for a third. The waits release the command
+queue and Cloud lock. Each attempt reads both presets again and uses the
+original grind's target. The total window is 45 seconds from the start of the
+task, with at most 12 seconds per command. The grinder log is downloaded once.
+
+A rejected selection or dose write first triggers an online readback. The
+operation can finish immediately if the machine reports the requested active
+slot and both expected weights. A further attempt is allowed after a confirmed
+empty 412 if the readback shows the expected starting or target weights, or if
+that read also returns an empty 412. Conflicting weights, explicit service
+errors, and a lost response after sending a write stop automatic recovery.
+Manual weight control, a replacement grind, a changed machine binding or
+observed extraction cancels the old operation. Manual guarded weight controls
+retain one short retry on an empty preflight 412. Diagnostics report
+`recipe_follow.weight_attempts` and the HTTP status and response size per step.
+[S31 field comparison](MOSAICO.md#recipe-weight-field-comparison)
+
+Touchscreen smart weights and automatic recipe weights explicitly request the
+12-second network margin and return as soon as they finish. Clients that omit
+`clientTtlMs` retain the 8-second default. Fresh-read validation, absolute expiry
+and the no-replay rule remain unchanged.
 
 There is not yet a reliable live extraction-start signal. **Wait for the target
-weight to be highlighted and recipe synchronization confirmed before pulling
-the lever.** A failed or unconfirmed sync needs the operator to check the weight.
-Measured shot time/weight then follow the existing Cloud-to-`brewDone` path.
+weight to be highlighted and the recipe command to complete before pulling
+the lever.** A completed successful Cloud command displays `已同步`; it does not
+add an operator verification step or require the scale to be online. A failed or
+unconfirmed sync still needs the operator to check the weight.
+Shot history keeps the measured time. For successful `brewDone` feedback, the
+bridge caps the duration at 65,535 ms because the E65W wraps longer values.
+This limit applies to every recipe. The weight follows the usual feedback path.
+When the cap applies, the AMOLED receipt shows both the measured time and the
+time sent to the grinder.
+
+### Cloud control connections and timing
+
+Guarded BBW mode, dose and paired prebrew settings reuse one HTTPS client for
+their fresh Dashboard read and following write, within the existing command
+lock. Each request has a new signature and the existing deadline; the client
+is released before unlocking. Background reads, authentication and unrelated
+controls retain their existing connection policy. Scoped requests use one
+authenticated session. A connection failure before sending a write retains its
+existing retry. A transport failure after sending a write leaves delivery unknown. Scale connection state
+remains independent of manual Cloud weight settings.
+
+Periodic idle coffee-record reads yield while interactive commands are pending
+and for ten seconds after a manual interactive command finishes. The original
+due time is retained, so an overdue read resumes after the window; deferral is
+not a Cloud failure. Startup and new-job baselines, active-job polling,
+authentication and result delivery keep their existing behavior. This window
+does not interrupt a GET that has already started, so an initial interaction
+can still wait for an in-flight background read.
+
+The protected `/diagnostics/slow-cloud-reads` response includes the last
+executed coordinator command's `cloudHttp.commandTiming`, correlated by
+`requestId` with `/diagnostics/commands?id=...`. It records lock, cooldown,
+heap wait, context, signing, HTTP and local-save timings. Missing stages are
+`null`; at most four HTTP records are retained, with explicit truncation.
+`connectMs`, `headersSentMs` and `firstResponseMs` are milestones measured from
+the start of `perform`, not additive durations. `connectMs` includes DNS/TCP/TLS.
+`reusedHandle` alone does not prove connection reuse: check `connectionEvents`
+and response completion too. Timing does not change terminal command status,
+extend the deadline or establish independent machine-state confirmation.
 
 ## LAN updates and observation
 
@@ -169,7 +278,6 @@ cd firmware/integrated
 python tools/run_ota_update.py \
   --base-url http://lamabuddy-touch.local:8787 \
   --token-file /private/path/hub-token.txt \
-  --token-line 1 \
   --image build-integrated/lamabuddy_esp32_s3_hub.bin \
   --restart --wait-health
 ```
@@ -181,15 +289,16 @@ must be reconciled through status, rather than blindly uploading again.
 
 `tools/display_preview.py` reads actual screen pixels and serves a local preview;
 `tools/record_grinder_recipe.py` captures bounded, redacted cached-state samples.
+The recorder retains both scale connection fields, battery percentage and
+`scaleObservedMs` so a stale observation can be distinguished from a fresh
+disconnect. Recording does not trigger a Cloud refresh.
 Use `--help` for their local arguments. Captures and credentials stay outside
 Git. No test or build step invokes these tools against a real device.
 
 ## Acceptance and remaining work
 
-Build `c88791b2` passed one automatic-follow cup in each direction: 20 g -> 30 g
-and 30 g -> 20 g. The first cup also had user-confirmed pre-lever selection and
-physical grinder adjustment. Build `b923fa91` later passed OTA and a physical
-scale off/on/off cycle, without a new cup. Read the separate
-[cup report](RECIPE_FOLLOW_ACCEPTANCE.md) and [scale report](SCALE_STATE_ACCEPTANCE.md).
-New-build cups, repeated alternation, integrated-headless/other-board hardware,
-E80, network faults, endurance and reliable extraction-start protection remain open.
+One source-build cup passed automatic 20 g -> 30 g following before the lever,
+30.2 g / 27.696 s feedback and observed grinder adjustment. Read the
+[exact-build field report](RECIPE_FOLLOW_ACCEPTANCE.md) before treating a new
+binary as accepted. Reverse 20 g following, headless integrated hardware, E80,
+network faults, endurance and reliable extraction-start protection remain open.

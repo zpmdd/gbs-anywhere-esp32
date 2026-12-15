@@ -1,7 +1,21 @@
+if(IDF_TARGET STREQUAL "esp32s31")
+    set(HUB_MOSAICO ON)
+    set(HUB_AMOLED_216 ON)
+    set(HUB_TOUCHSCREEN ON)
+    set(HUB_GRINDER ON)
+endif()
 set(integrated_sources "")
+set(board_dependencies "")
+set(json_dependency json)
+if(HUB_MOSAICO)
+    list(APPEND integrated_sources "hub_grinder_standby.c" "../integrated/main/grind_adjustment.c")
+    list(APPEND board_dependencies usb_hs_console)
+    set(json_dependency cjson)
+endif()
 if(HUB_GRINDER)
     list(APPEND integrated_sources "../integrated/main/main.c" "../integrated/main/logic.c" "../integrated/main/network.c" "../integrated/main/recipe_log.c")
-    list(APPEND integrated_sources "../integrated/main/recipe_follow.c")
+    list(APPEND integrated_sources "../integrated/main/recipe_follow.c" "hub_onboarding.c")
+    list(APPEND integrated_sources "../integrated/main/pairing.c" "../integrated/main/pairing_client.c")
 endif()
 idf_component_register(
     SRCS
@@ -16,6 +30,7 @@ idf_component_register(
         "hub_command_coordinator.c"
         "hub_command_deadline.c"
         "hub_config.c"
+        "hub_features.c"
         "hub_control.c"
         "hub_event_log.c"
         "hub_http.c"
@@ -36,6 +51,7 @@ idf_component_register(
         "hub_wifi.c"
     INCLUDE_DIRS "."
     REQUIRES
+        ${board_dependencies}
         display
         bt
         esp_app_format
@@ -49,7 +65,7 @@ idf_component_register(
         esp_timer
         esp_wifi
         app_update
-        json
+        ${json_dependency}
         mbedtls
         mdns
         nvs_flash
@@ -61,4 +77,14 @@ if(HUB_GRINDER)
 endif()
 if(HUB_TOUCHSCREEN)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE HUB_TOUCHSCREEN=1)
+endif()
+
+if(HUB_AMOLED_216)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE HUB_AMOLED_216=1)
+endif()
+if(HUB_LCD4B)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE HUB_LCD4B=1)
+endif()
+if(HUB_MOSAICO)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE HUB_MOSAICO=1)
 endif()

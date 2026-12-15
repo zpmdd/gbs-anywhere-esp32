@@ -35,6 +35,7 @@ typedef struct {
     uint32_t duration_ms;
     uint32_t mass_mg;
     bool usable;
+    bool time_usable, recipe_mass;
 } gbs_coffee_t;
 
 typedef struct {
@@ -54,6 +55,8 @@ bool gbs_reply_valid(int http_status, const char *status);
 bool gbs_parse_job(const cJSON *json, gbs_job_t *job);
 // Empty lists succeed with time_ms == 0; malformed envelopes fail closed.
 bool gbs_latest_coffee(const cJSON *json, gbs_coffee_t *coffee);
+bool gbs_coffee_feedback(const gbs_coffee_t *coffee, bool time_only, double recipe_grams, gbs_coffee_t *result);
+uint32_t gbs_grinder_duration_ms(uint32_t measured_ms);
 bool gbs_seen(const gbs_ledger_t *ledger, const char *uuid);
 bool gbs_ledger_valid(const gbs_ledger_t *ledger);
 void gbs_remember(gbs_ledger_t *ledger, const char *uuid);

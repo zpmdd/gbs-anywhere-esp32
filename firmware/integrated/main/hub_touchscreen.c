@@ -6,6 +6,24 @@
 #include "hub_state.h"
 #include <stdio.h>
 #include <string.h>
+#ifdef HUB_MOSAICO
+#include "hub_grinder.h"
+#include "hub_brew_timer.h"
+
+bool hub_touchscreen_begin_sleep(void)
+{
+    if (!hub_grinder_begin_maintenance()) return false;
+    if (!hub_command_begin_sleep()) { hub_grinder_end_maintenance(); return false; }
+    if (hub_brew_timer_is_brewing()) { hub_touchscreen_end_sleep(); return false; }
+    return true;
+}
+
+void hub_touchscreen_end_sleep(void)
+{
+    hub_command_end_sleep();
+    hub_grinder_end_maintenance();
+}
+#endif
 
 static int copy(const char *text,char *reply,size_t size,bool identity)
 {
@@ -34,15 +52,25 @@ int hub_touchscreen_exchange(const char *path,const char *body,const char *seria
     if(!body&&!strcmp(path,"/machine/state")) status=copy(hub_state_machine_state_json(),reply,size,true);
     else if(!body&&!strcmp(path,"/machine/capabilities")) status=copy(hub_state_capabilities_json(),reply,size,true);
     else if(!body&&!strcmp(path,"/machine/binding")) status=copy(hub_state_machine_binding_json(),reply,size,false);
+    else if(!body&&!strcmp(path,"/diagnostics/ble")) status=copy(hub_state_ble_diagnostics_json(),reply,size,true);
     else if(!body&&(!strcmp(path,"/machine/schedule")||!strcmp(path,"/machine/statistics?days=7"))) {
         hub_state_slow_read_result_t result=!strcmp(path,"/machine/schedule")?hub_state_schedule_read():hub_state_statistics_read(7);
         *stale=result.stale;
         status=copy(result.body,reply,size,false);
-        if(status==200&&result.state!=HUB_STATE_SLOW_READ_HIT) status=503;
+        if(status==200&&result.state==HUB_STATE_SLOW_READ_REFRESHING) status=202;
+        else if(status==200&&result.state==HUB_STATE_SLOW_READ_UNAVAILABLE) status=503;
     } else if(body&&(!strcmp(path,"/diagnostics/slow-cloud-reads/refresh?kind=schedule")||
                      !strcmp(path,"/diagnostics/slow-cloud-reads/refresh?kind=statistics&days=7"))) {
         const char *kind=strstr(path,"kind=schedule")?"schedule":"statistics";
         status=copy(hub_state_start_slow_cloud_read_json(kind,7),reply,size,false);
+    } else if(body&&!strcmp(path,"/diagnostics/cloud/refresh")) {
+        // Join an existing refresh without advancing its generation or adding another read.
+        bool pending=hub_cloud_refresh_pending();
+        esp_err_t err=pending?ESP_OK:hub_cloud_request_refresh();
+        if(err==ESP_OK||hub_cloud_refresh_pending()) {
+            status=copy("{\"accepted\":true,\"pending\":true}",reply,size,false);
+            if(status==200) status=202;
+        } else status=503;
     } else if(!body&&!strncmp(path,"/diagnostics/commands?id=",25)) {
         const char *id=path+25;
         if(hub_command_request_id_valid(id)) { hub_command_diagnostics_json(id,reply,size); status=200; }

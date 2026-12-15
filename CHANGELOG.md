@@ -1,14 +1,131 @@
 # Changelog
 
-## S31 branch documentation - 2026-12-11
+## S31 grinder-follow standby and smart steam - 2026-12-11
 
-- Link the project overview to the S31 grinder-follow standby settings,
-  the smart-steam wake fix and the field confirmation. [S31 guide](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/s31/docs/MOSAICO.md#grinder-follow-standby)
+- Add **Follow grinder** to the S31 display settings. When the paired grinder
+  is offline and controls are idle, the screen turns off and Wi-Fi uses modem
+  sleep. The screen and normal controls resume when the grinder returns.
+- Evaluate the current smart-steam window after a standby of at least one
+  minute. Wait for a fresh coffee-machine observation after wake and honor
+  manual choices recorded for the current window.
+- Restore the saved orientation when the panel wakes. The regression checks
+  cover panel recovery, short and overnight standby, stale boiler readings,
+  and manual priority. [Setup and field check](docs/MOSAICO.md#grinder-follow-standby)
 
-## S31 branch documentation - 2026-12-08
+## S31 recipe-weight selection - 2026-12-08
 
-- Link the project overview to the ESP-Mosaico branch's recipe-weight update,
-  installation guide and [online field comparison](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/s31/docs/MOSAICO.md#recipe-weight-field-comparison).
+- Resolve each newly accepted grind's recipe weight against a fresh online
+  machine Dashboard. Use the matching dose, keep the active one when both
+  match, or update Dose A while preserving Dose B.
+- Allow up to 45 seconds during puck preparation. After a complete empty
+  HTTP 412, wait 4 seconds and then 8 seconds before rechecking the same
+  target, with at most three attempts. A rejected write first gets a readback.
+  A lost reply after sending a write remains unconfirmed. Manual control,
+  machine rebinding and observed extraction stop pending retries.
+- Record the number of attempts for each grind and HTTP response sizes for
+  Cloud diagnostics. Keep request contents private.
+- Exercise changing targets, manual overrides, machine selection changes,
+  deadline expiry and partial Cloud failures in the host regressions. The
+  [S31 field comparison](docs/MOSAICO.md#recipe-weight-field-comparison)
+  records eight verified targets with the production retry scheduler on the
+  test host and real S31 controls. Two recovered on the second round.
+
+## E65W long-shot feedback - 2026-11-29
+
+- Cap the successful grinder feedback duration at 65,535 ms. An 82.315-second
+  shot had appeared as 16.779 seconds on the grinder. The bridge retains the
+  measured duration and mass in its records and shows the transmitted time
+  alongside the measured time when the cap applies.
+- The regression suite covers the 65,535 and 65,536 ms boundary and the full
+  worker delivery path. [Upstream issue #88](https://github.com/Skamba/gbs-anywhere/issues/88)
+
+## Maintenance verification - 2026-11-09
+
+- Consolidate the pending S31 smart-steam, confirmation-recovery and official-app
+  reminder changes with their fonts, diagnostics, tests and field documentation.
+- Re-run integrated/root offline checks, crypto checks, the three native AMOLED
+  CTest checks and the S31 build successfully before publication. No new flashing
+  or real-cup test was performed; earlier field results remain build-specific.
+
+## Explicit Cloud policy reminder - 2026-11-06 (unreleased)
+
+- Recognize the documented `USER_MUST_ACCEPT_POLICY` code from a complete,
+  authenticated Cloud rejection and show **Confirm the user agreement** on
+  AMOLED. A single explicit code is enough; unrelated 403/412 responses retain
+  the existing suggested official-app check without claiming a policy update.
+- Keep the code observation bounded and temporary, clear it on another complete
+  authenticated response or authentication result, and preserve active-cup
+  outcomes. Do not store response bodies, accept agreements or add requests.
+- Expose `policyAcceptanceRequired` in Cloud diagnostics and
+  `cloud_policy_required` in grinder/display state. Integrated/root host checks,
+  native AMOLED rendering/tests and the S31 build pass. This source change has
+  not been installed or verified against a fresh real policy rejection.
+
+## Official app recovery hint - 2026-11-03 (unreleased)
+
+- Show an actionable AMOLED home hint to open the official app, check updates
+  and confirm its agreement after repeated paired Cloud access rejections.
+  Require Wi-Fi, synchronized time and a successful login; a single 412,
+  ordinary network errors and coffee-machine power-off do not qualify.
+- Clear the hint on normal readback, a new authentication result or expired
+  evidence. Preserve active-cup and delivery outcomes. This suggests a check;
+  it does not claim that a terms update is the only possible cause.
+- Install `a8cbc2db`: normal Cloud/grinder readiness and an absent hint were
+  verified on hardware, with no new control command. Rejection detection,
+  clearing and the rendered warning were tested with synthetic evidence.
+
+## S31 steam confirmation recovery - 2026-11-03 (unreleased)
+
+- Clear an unknown smart-steam outcome when a later fresh, online observation
+  matches the current time window, including a journal restored after restart.
+  Preserve manual priority and never replay the uncertain steam command.
+- Reject observations preceding the current boot's command when reconciling
+  its result. Stale, missing and offline observations remain unconfirmed.
+- Let dashboard refresh wait briefly for shared grinder/statistics IO, while
+  preserving foreground command priority and bounded contention backoff.
+- Install build `a8ec00d5` and verify that a restored unknown result becomes
+  confirmed from fresh Cloud state, with no new steam command. The actual home
+  screen shows linkage ready and steam disabled. This boot separately waited
+  about 80 seconds for network time; no new cup was tested on this revision.
+
+## S31 smart steam - 2026-11-02 (unreleased)
+
+- Add opt-in Beijing-time steam selection at startup/wake: off during
+  07:00-12:00 and on during 14:00-20:00, preserving the selected steam level.
+- Show automatic progress and confirmation in the home steam area and add a
+  native settings switch. Other hours keep the current setting.
+- Require fresh clock and boiler evidence, share the command coordinator,
+  preserve manual choices for the current window and journal before sending so
+  sleep/reconnect cannot replay an uncertain write.
+- Support the same automation outside Bluetooth range with bounded Cloud reads,
+  explicit steam/machine-state parsing and fresh confirmation after the command.
+- Cover the policy, runtime adapter, manual priority, readback and UI offline.
+- Install build `e1fbb5b5` and validate one morning transition with Bluetooth
+  disconnected: one Cloud command, steam on -> off, level 3 preserved and fresh
+  readback confirmed on the actual home screen. Afternoon hardware acceptance
+  and repeated-cycle validation remain open.
+- Validate two consecutive 30 g cups on the same build: 30.1 g / 26.476 s and
+  30.2 g / 32.762 s, both with recipe synchronization and grinder-acknowledged
+  returns; success counter 11 -> 12 -> 13, with no manual replay.
+- Check HTTP route capacity at compile time so added board-specific endpoints
+  cannot produce a firmware image that aborts during route registration.
+
+## S31 sleep, recovery and feedback - 2026-11-01
+
+- Make the AI-button hold enter deep sleep at the hold threshold, with a failure
+  cue; a separate short press wakes with a success cue and restores saved mode.
+  Active cups and queued controls prevent sleep.
+- Recover the Mosaico battery gauge from its unconfigured ROM profile, verify
+  the BSP profile with bounded retries and expose battery diagnostics.
+- Require a fresh SNTP completion after every boot and repair inherited future
+  coffee watermarks when accepting a fresh job, preserving the no-replay journal.
+- Show clock synchronization, linkage recovery and readiness on the native
+  home screen; retain previous cup outcomes in details and prioritize new cups.
+- Validate application build `96c43cd7` on S31 through a physical sleep/wake
+  cycle and one 20 g recipe-follow cup: 19.4 g / 38.148 s, acknowledged return,
+  success counter 10 -> 11 and user confirmation. No manual return was needed.
+- Publish synthetic native-renderer recovery previews and exact-build evidence.
+  Repeated cups, physical burr adjustment and battery endurance remain open.
 
 ## Documentation - 2026-10-23
 

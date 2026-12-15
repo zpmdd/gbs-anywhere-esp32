@@ -1,9 +1,19 @@
 #include "gbs_hub_client.h"
+#include "hub_grinder_standby.h"
 #include "gbs_hub.h"
 #include "esp_heap_caps.h"
 #include "hub_touchscreen.h"
 #include "hub_config.h"
+#include "hub_features.h"
+#ifdef HUB_TOUCHSCREEN
+#include "gbs_smart_steam.h"
+#endif
 #include "esp_log.h"
+#ifdef HUB_AMOLED_216
+#include "gbs_scale_battery_cache.h"
+#include "hub_command_coordinator.h"
+#include "hub_grinder.h"
+#endif
 
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -23,6 +33,11 @@ static const char *TAG="gbs_hub";
 // Reserve internal stacks before Wi-Fi/BLE fragment the heap during startup.
 static StackType_t data_stack[8192 / sizeof(StackType_t)];
 static StaticTask_t data_task_storage;
+#ifdef HUB_AMOLED_216
+static gbs_scale_battery_cache_t scale_battery_cache;
+_Static_assert(GBS_SCALE_BATTERY_SERIAL_SIZE == HUB_CONFIG_MAX_MACHINE_SERIAL_LEN + 1,
+    "Scale battery binding must fit the selected machine serial");
+#endif
 static struct {
     gbs_hub_config_t *config;
     hub_machine_selection_identity_t selection;
@@ -40,6 +55,8 @@ static struct {
     gbs_ui_schedule_t schedule_expected,schedule_requested;
     unsigned data_pending, data_refresh;
     int64_t data_deadline[GBS_DATA_COUNT], data_poll[GBS_DATA_COUNT];
+    bool scale_refresh_queued;
+    int64_t scale_refresh_after;
     char *reply;
 } hub;
 
@@ -59,16 +76,58 @@ static void request_uuid(char out[37])
         bytes[0],bytes[1],bytes[2],bytes[3],bytes[4],bytes[5],bytes[6],bytes[7],
         bytes[8],bytes[9],bytes[10],bytes[11],bytes[12],bytes[13],bytes[14],bytes[15]);
 }
+#ifdef HUB_AMOLED_216
+static void update_scale_battery(gbs_ui_machine_t *machine)
+{
+    if (!hub_config_machine_selection_matches(&hub.selection)) {
+        machine->scale_battery_last_known=false;
+        machine->scale_battery_last_percent=0;
+        machine->scale_battery_last_observed_unix=0;
+        return;
+    }
+    gbs_scale_battery_cache_observe(&scale_battery_cache,hub.selection.serial_number,
+        hub.selection.generation,machine,now(NULL),(int64_t)time(NULL));
+    gbs_scale_battery_cache_apply(&scale_battery_cache,machine);
+}
+
+static void save_scale_battery_when_idle(void)
+{
+    if (!hub_config_machine_selection_matches(&hub.selection)
+        || hub_command_idle_background_deferred()) return;
+    if (hub_grinder_busy()) return;
+    xSemaphoreTake(hub.mutex,portMAX_DELAY);
+    bool idle=!hub.busy&&!hub.queued;
+    xSemaphoreGive(hub.mutex);
+    if (!idle || !hub_config_machine_selection_matches(&hub.selection)) return;
+    // Flash writes stay outside the model mutex and never change command results.
+    esp_err_t err=gbs_scale_battery_cache_save(&scale_battery_cache,now(NULL),idle);
+    if (err!=ESP_OK) ESP_LOGW(TAG,"Scale battery history save deferred: %s",esp_err_to_name(err));
+}
+#endif
 static void task(void *unused)
 {
     (void)unused;
     const gbs_hub_io_t io={.exchange=exchange,.now=now,.wait=wait_ms,.reply=hub.reply,.reply_size=REPLY_SIZE,
         .response_stale=&hub.response_stale};
     int64_t next_poll=0;
+#ifdef HUB_TOUCHSCREEN
+    int64_t standby_since_ms=-1;
+#endif
     for(;;) {
         xSemaphoreTake(hub.mutex,portMAX_DELAY);
+        bool standby=hub_grinder_standby_active();
+#ifdef HUB_TOUCHSCREEN
+        if (standby && standby_since_ms<0) standby_since_ms=now(NULL);
+#endif
+        if (standby && !hub.queued) {
+            xSemaphoreGive(hub.mutex);
+            next_poll=0;
+            ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(1000));
+            continue;
+        }
         bool queued=hub.queued; hub.queued=false;
         bool schedule_queued=hub.schedule_queued; hub.schedule_queued=false;
+        bool scale_refresh_queued=hub.scale_refresh_queued;
         gbs_ui_machine_t machine=queued?hub.submitted_machine:hub.machine;
         gbs_ui_action_t action=hub.action; double value=hub.value;
         uint32_t request_id=hub.request_id; int64_t deadline=hub.deadline;
@@ -76,16 +135,30 @@ static void task(void *unused)
         for(unsigned i=0;i<GBS_DATA_COUNT;++i)
             if((hub.data_pending&(1u<<i))&&now(NULL)>=hub.data_poll[i]) { kind=i; break; }
         xSemaphoreGive(hub.mutex);
+#ifdef HUB_TOUCHSCREEN
+        if (!standby && standby_since_ms>=0) {
+            gbs_smart_steam_resume(standby_since_ms);
+            standby_since_ms=-1;
+        }
+#endif
         bool online=true; // Local Hub services also work without LAN or a wall clock.
         {
             hub_machine_selection_identity_t selected={0};
             hub_config_get_machine_selection_identity(&selected);
             if(strcmp(selected.serial_number,hub.config->serial)||selected.generation!=hub.selection.generation) {
                 online=!queued;
-                hub.selection=selected;
+#ifdef HUB_AMOLED_216
+                gbs_scale_battery_cache_bind(&scale_battery_cache,selected.serial_number,
+                    selected.generation,(int64_t)time(NULL));
+#endif
                 snprintf(hub.config->serial,sizeof(hub.config->serial),"%s",selected.serial_number);
                 xSemaphoreTake(hub.mutex,portMAX_DELAY);
-                memset(&hub.machine,0,sizeof(hub.machine)); hub.machine.stale=true;
+                hub.selection=selected;
+                memset(&hub.machine,0,sizeof(hub.machine)); hub.machine.stale=hub.machine.scale_stale=true;
+#ifdef HUB_AMOLED_216
+                gbs_scale_battery_cache_apply(&scale_battery_cache,&hub.machine);
+#endif
+                hub.scale_refresh_queued=scale_refresh_queued=false; hub.scale_refresh_after=0;
                 for(unsigned i=0;i<GBS_DATA_COUNT;++i) {
                     uint32_t revision=hub.data[i].revision+1;
                     memset(&hub.data[i],0,sizeof(hub.data[i]));
@@ -103,6 +176,9 @@ static void task(void *unused)
             if(online) result=schedule_queued?
                 gbs_hub_execute_schedule(hub.config,&io,&hub.schedule_expected,&hub.schedule_requested,id,deadline,data):
                 gbs_hub_execute(hub.config,&io,action,value,id,deadline,&machine);
+#ifdef HUB_AMOLED_216
+            update_scale_battery(&machine);
+#endif
             xSemaphoreTake(hub.mutex,portMAX_DELAY);
             hub.machine=machine; hub.result=result; hub.completed_id=request_id; hub.busy=false;
             if(schedule_queued) {
@@ -112,8 +188,18 @@ static void task(void *unused)
             }
             xSemaphoreGive(hub.mutex);
             next_poll=now(NULL)+1000;
+        } else if(scale_refresh_queued) {
+            xSemaphoreTake(hub.mutex,portMAX_DELAY); hub.scale_refresh_queued=false; xSemaphoreGive(hub.mutex);
+            // This only wakes the existing Cloud owner; it never performs a network read here.
+            if(online) exchange(NULL,"/diagnostics/cloud/refresh","{}",hub.reply,REPLY_SIZE,now(NULL)+2000);
+            next_poll=0;
         } else if(now(NULL)>=next_poll) {
-            if(!online||!gbs_hub_refresh(hub.config,&io,now(NULL)+12000,&machine)) machine.stale=true;
+            if(!online||!gbs_hub_refresh(hub.config,&io,now(NULL)+12000,&machine)) {
+                machine.stale=true; machine.writable=0;
+            }
+#ifdef HUB_AMOLED_216
+            update_scale_battery(&machine);
+#endif
             xSemaphoreTake(hub.mutex,portMAX_DELAY); hub.machine=machine; xSemaphoreGive(hub.mutex);
             next_poll=now(NULL)+1000;
         } else if(kind<GBS_DATA_COUNT) {
@@ -143,8 +229,32 @@ static void task(void *unused)
             hub.data[kind]=*data;
             xSemaphoreGive(hub.mutex);
         }
+#ifdef HUB_AMOLED_216
+        save_scale_battery_when_idle();
+#endif
+#ifdef HUB_TOUCHSCREEN
+        xSemaphoreTake(hub.mutex,portMAX_DELAY);
+        machine=hub.machine;
+        bool control_busy=hub.busy;
+        xSemaphoreGive(hub.mutex);
+        if(!control_busy && !standby && !hub_grinder_standby_active()) gbs_smart_steam_tick(&machine);
+#endif
         ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(250));
     }
+}
+bool gbs_hub_request_scale_refresh(void)
+{
+    if (!hub_features_scale_enabled()) return false;
+    if(!hub.task||xSemaphoreTake(hub.mutex,pdMS_TO_TICKS(10))!=pdTRUE) return false;
+    int64_t current=now(NULL);
+    bool allowed=!hub.busy&&!hub.scale_refresh_queued&&current>=hub.scale_refresh_after;
+    if(allowed) {
+        hub.scale_refresh_queued=true;
+        hub.scale_refresh_after=current+30000;
+    }
+    xSemaphoreGive(hub.mutex);
+    if(allowed) xTaskNotifyGive(hub.task);
+    return allowed;
 }
 bool gbs_hub_request_data(gbs_ui_data_kind_t kind)
 {
@@ -167,8 +277,8 @@ bool gbs_hub_submit(gbs_ui_action_t action,double value,uint32_t request_id,cons
 {
     if(!hub.task||!request_id||!expected||!gbs_ui_machine_action(action)||!isfinite(value)) return false;
     if(xSemaphoreTake(hub.mutex,pdMS_TO_TICKS(10))!=pdTRUE) return false;
-    bool allowed=!hub.busy&&hub.machine.available&&!hub.machine.stale&&
-        now(NULL)-hub.machine.observed_ms<GBS_UI_MACHINE_FRESH_MS&&(hub.machine.writable&(1u<<action))&&
+    bool allowed=!hub.busy&&gbs_ui_can_control(action,&hub.machine)&&
+        now(NULL)-hub.machine.observed_ms<GBS_UI_MACHINE_FRESH_MS&&
         gbs_ui_action_unchanged(action,expected,&hub.machine);
     if(allowed) {
         hub.action=action; hub.value=value; hub.request_id=request_id; hub.submitted_machine=*expected;
@@ -194,14 +304,40 @@ bool gbs_hub_read(gbs_ui_machine_t *machine,uint32_t *request_id,gbs_ui_control_
 {
     if(!hub.task||xSemaphoreTake(hub.mutex,pdMS_TO_TICKS(10))!=pdTRUE) return false;
     *machine=hub.machine; *request_id=hub.completed_id; *result=hub.result;
+#ifdef HUB_AMOLED_216
+    hub_machine_selection_identity_t selection=hub.selection;
+#endif
     xSemaphoreGive(hub.mutex);
-    if(machine->available&&now(NULL)-machine->observed_ms>=GBS_UI_MACHINE_FRESH_MS) machine->stale=true;
+#ifdef HUB_AMOLED_216
+    if (!hub_config_machine_selection_matches(&selection)) {
+        machine->scale_battery_last_known=false;
+        machine->scale_battery_last_percent=0;
+        machine->scale_battery_last_observed_unix=0;
+    }
+#endif
+    if(machine->available&&now(NULL)-machine->observed_ms>=GBS_UI_MACHINE_FRESH_MS) {
+        machine->stale=true; machine->writable=0;
+    }
+    if(gbs_ui_scale_is_stale(machine,now(NULL))) machine->scale_stale=true;
+    machine->scale_disabled=!hub_features_scale_enabled();
+    if(machine->scale_disabled) {
+        machine->writable &= ~((1u<<GBS_ACTION_WEIGHT)|(1u<<GBS_ACTION_DOSE1)|(1u<<GBS_ACTION_DOSE2)|(1u<<GBS_ACTION_BBW_MODE));
+        machine->scale_connected_known=false; machine->scale_battery_known=false; machine->scale_battery_last_known=false;
+    }
+#ifdef HUB_TOUCHSCREEN
+    machine->smart_steam_available=true;
+    machine->smart_steam=gbs_smart_steam_status();
+#endif
     return true;
 }
 bool gbs_hub_running(void) { return hub.task != NULL; }
 esp_err_t gbs_hub_start(const char *machine_serial)
 {
     (void)machine_serial;
+#ifdef HUB_TOUCHSCREEN
+    esp_err_t steam_error=gbs_smart_steam_init();
+    if(steam_error!=ESP_OK) ESP_LOGW(TAG,"Smart steam unavailable: %s",esp_err_to_name(steam_error));
+#endif
     hub.config=heap_caps_calloc(1,sizeof(*hub.config),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if(!hub.config) return ESP_ERR_NO_MEM;
     strcpy(hub.config->hub_id,"local");

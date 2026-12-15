@@ -109,7 +109,7 @@ Partial application and unknown outcomes remain distinct. A stale callback canno
 complete a newer UI request. The UI wait ends after 30 seconds with an unknown
 outcome; this is not a promise that remote execution was canceled. HTTP operations
 use at most a three-second socket timeout and never start after the wait deadline.
-Only smart weight selection carries the Hub's supported eight-second `clientTtlMs`;
+Only smart weight selection carries a twelve-second `clientTtlMs` for network variation;
 explicit dose and mode editors use the ordinary Hub commands without that field.
 The existing v2 surface enum has no touchscreen value, so requests use `diagnostic`.
 
@@ -121,6 +121,13 @@ and loading, stale, empty, unsupported or unavailable states. Opening a page sta
 one coalesced refresh request; the client polls cached reads for at most 30 seconds,
 without repeated refresh POSTs. Existing telemetry and pending controls keep
 priority on the shared Hub task. Collection buffers live in PSRAM.
+
+The integrated local adapter preserves the same `202` loading response as LAN
+reads, so a cold cache keeps polling until the background read completes.
+Cloud IO contention uses bounded read retries and still yields to controls.
+When counters and coffee records succeed but the trend fails or is incomplete,
+the records remain available with `trend: null`; missing records are not
+replaced with a successful empty list.
 
 | Data | Hub contract |
 | --- | --- |

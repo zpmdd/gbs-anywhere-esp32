@@ -16,9 +16,9 @@
   <img src="docs/images/project-cover.png" alt="Native AMOLED control surface, rendered with synthetic demo data.">
 </picture>
 
-**ESP32-S3 · Headless** · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 2.16** · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
 
-`main` · `sh firmware/integrated/tools/build-integrated.sh headless`
+`manes/amoled-216` · `sh firmware/integrated/tools/build-integrated.sh amoled216`
 
 [Integrated device builds](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 

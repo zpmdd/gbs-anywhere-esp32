@@ -1,9 +1,9 @@
 # Development progress
 
-Updated 2026-12-08. The integrated firmware now has an ESP-Mosaico ESP32-S31
-profile alongside the existing S3 profiles. Current development is on
-[`manes/s31`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31);
-`main` and the older AMOLED branch retain their recorded scopes. All variants
+Updated 2026-12-16. The [four hardware branches](DEVICE_PROFILES.md)
+share the S31 cup workflow. The integrated S3 profiles also include the latest
+LCD layout, the AMOLED camera scene and authenticated headless controls.
+Evidence from older builds applies to those revisions. All variants
 remain experimental. The results below distinguish local checks, named field
 builds and the remaining hardware gates.
 
@@ -61,7 +61,7 @@ target or imply that the new board replayed the cup.
 The original 480 x 480 S3 AMOLED adaptation is public on
 [`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216).
 The S31 branch also contains shared display code.
-Neither board adaptation has been merged into `main`.
+Use the branch for the target board to select its default build.
 The [compatibility matrix](COMPATIBILITY.md) identifies the source and evidence
 for each board. The [English overview](../README.md) includes S31. The
 [Chinese](../README.zh-CN.md) and [German](../README.de.md) introductions now

@@ -6,7 +6,7 @@
 
 **Your grinder, espresso machine and coffee workflow — on one ESP32-S3 or ESP32-S31.**
 
-[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=manes%2Fs31)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
+[![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-53694d)](LICENSE)
 [![Platform: ESP32-S3 / ESP32-S31](https://img.shields.io/badge/platform-ESP32--S3%20%2F%20ESP32--S31-53694d)](docs/COMPATIBILITY.md)
 [![Status: experimental](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
@@ -16,9 +16,11 @@
   <img src="docs/images/project-cover.png" alt="Native AMOLED control surface, rendered with synthetic demo data.">
 </picture>
 
-[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · **ESP-Mosaico S31**
+**ESP32-S3 · Headless** · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
 
-`manes/s31` · `sh firmware/integrated/tools/build-integrated.sh mosaico`
+`main` · `sh firmware/integrated/tools/build-integrated.sh headless`
+
+[Integrated device builds](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 
 Run Mahlkönig Generic WiFi grinder feedback and La Marzocco Cloud integration
 without an always-on computer, container or NAS. Choose a compact headless

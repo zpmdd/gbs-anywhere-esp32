@@ -20,9 +20,9 @@ variant of a product family. No ready-to-flash general release is implied.
 Default display orientation is USB-C on the right. AMOLED automatic rotation
 also maps touch to the chosen orientation. This is a board-specific adaptation;
 matching a chip name or resolution alone does not establish pin or display
-compatibility. The earlier S3-only AMOLED source remains on
+compatibility. Build the S3 AMOLED profile from
 [`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216);
-the current S31 branch also retains the S3 profiles. Other boards, pinouts and
+use the [device guide](DEVICE_PROFILES.md) for the other boards. Other boards, pinouts and
 memory layouts need separate work. S3 and S31 firmware images are not interchangeable.
 
 ### Toolchains
@@ -78,11 +78,14 @@ Cloud-independent.
 | Native LVGL controls, history and existing-plan editing | No | Yes | Yes | Yes | No display |
 | Authenticated application OTA | No | Yes | Yes | Yes | Yes |
 | Framebuffer preview | No | 240 × 280 | 480 × 480 | 480 × 480 | No display |
-| Scale battery retained across ESP shutdown | No | No | Yes | Yes | No display history |
+| Scale battery retained across ESP shutdown | No | Yes | Yes | Yes | API |
+| Follow grinder and smart steam policy | No | Yes | Yes | Yes | API |
+| Read back spacing after confirmed feedback | No | Yes | Yes | Yes | API |
+| Night home, animated equipment and five cup stages | No | 240 × 280 | 480 × 480 | 480 × 480 | No display |
 | Device battery, automatic rotation, physical keys and node cues | No | No | Yes | Yes | No board-specific UI |
 
 “Yes” identifies an implemented feature, not acceptance on every board or build.
-S3 AMOLED and Mosaico entries refer to their development branches; the S31
+S3 AMOLED and Mosaico entries refer to their device branches, and the S31
 port shares the workflow while using its own board driver. The earlier external-Hub
 preview is a separate root application and is intentionally not grouped with
 integrated LCD support; see its [scope](TOUCHSCREEN.md).

@@ -1,5 +1,17 @@
 # Changelog
 
+## Integrated board profiles - 2026-12-16
+
+- Select the target by [hardware branch](docs/DEVICE_PROFILES.md) with
+  `sh tools/build-device.sh`. Keep the separate lightweight root application.
+- Bring the S31 recipe, receipt, adjustment readback, follow-grinder and smart
+  steam paths to all integrated S3 builds. Preserve the original OTA layouts.
+- Share the S31 home screen across both display sizes. The LCD third shortcut
+  now selects 36 g. Set 35 g on the adjustable fourth key if needed.
+- Expose authenticated follow and scale controls on headless S3. Allow the
+  terminating byte of newly generated access tokens without truncating them.
+- Hardware checks on the new builds are pending.
+
 ## S31 grinder-follow standby and smart steam - 2026-12-11
 
 - Add **Follow grinder** to the S31 display settings. When the paired grinder

@@ -31,6 +31,7 @@ test = r'''
 #include "gbs_device_policy.h"
 #include <assert.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #define HUB_MOSAICO 1
 #define HUB_AMOLED_216 1
 enum { ESP_OK, ESP_ERR_NOT_FINISHED, ESP_ERR_INVALID_RESPONSE, ESP_ERR_TIMEOUT };

@@ -10,7 +10,7 @@ device access or update.
 ## AMOLED adaptation and project overview
 
 The 480 x 480 AMOLED adaptation is public on
-[`codex/amoled-216-local-adaptation`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation).
+[`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216).
 It has not yet been merged into `main`; this documentation update publishes
 its overview and synthetic screenshots without changing the runtime on `main`.
 The [compatibility matrix](COMPATIBILITY.md) identifies the source and evidence

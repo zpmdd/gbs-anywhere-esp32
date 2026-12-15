@@ -16,9 +16,13 @@
   <img src="docs/images/project-cover.png" alt="Native AMOLED control surface, rendered with synthetic demo data.">
 </picture>
 
-**ESP-Mosaico / ESP32-S31 owners.** The S31 branch follows the target from each grinder recipe and checks the machine's A/B presets. [S31 setup and recipe-weight field results](https://github.com/zpmdd/gbs-anywhere-esp32/blob/codex/s31-mosaico-port/docs/MOSAICO.md#recipe-weight-field-comparison)
+**ESP32-S3 · Headless** · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
 
-**S31 standby and smart steam (2026-12-11).** The screen follows the grinder, and smart steam checks the current window after a long standby. [Setup and field check](https://github.com/zpmdd/gbs-anywhere-esp32/blob/codex/s31-mosaico-port/docs/MOSAICO.md#grinder-follow-standby)
+`main` · `sh firmware/integrated/tools/build-integrated.sh headless`
+
+**ESP-Mosaico / ESP32-S31 owners.** The S31 branch follows the target from each grinder recipe and checks the machine's A/B presets. [S31 setup and recipe-weight field results](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/s31/docs/MOSAICO.md#recipe-weight-field-comparison)
+
+**S31 standby and smart steam (2026-12-11).** The screen follows the grinder, and smart steam checks the current window after a long standby. [Setup and field check](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/s31/docs/MOSAICO.md#grinder-follow-standby)
 
 Run Mahlkönig Generic WiFi grinder feedback and La Marzocco Cloud integration
 without an always-on computer, container or NAS. Choose a compact headless
@@ -55,7 +59,7 @@ The lightweight build handles feedback without recipe or machine controls.
 | **Updates & diagnostics** | Authenticated LAN OTA, cached diagnostics and framebuffer preview on integrated builds. Application OTA preserves NVS configuration. |
 
 AMOLED-specific features are available on the
-[`codex/amoled-216-local-adaptation` branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation).
+[`manes/amoled-216` branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216).
 Its source is public; it has not yet been merged into `main`.
 
 ## See the interface
@@ -77,11 +81,11 @@ of a new field test. [More screens, browser UI and image provenance →](docs/GA
 
 | Board / build | Display · flash / PSRAM | Source | Evidence |
 | --- | --- | --- | --- |
-| **Waveshare ESP32-S3-Touch-LCD-1.69** · integrated | 240 × 280 · 16 MB / 8 MB | `main`, `touchscreen` | Physical touch, recipe-follow cups in both directions, OTA and scale-state cycle. |
-| **Waveshare ESP32-S3-Touch-AMOLED-2.16** · integrated | 480 × 480 · 16 MB / 8 MB | [AMOLED branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation), `amoled216` | Physical rotation/touch, PWR cycles, battery retention and cups; latest display-fix cup still pending. |
+| **Waveshare ESP32-S3-Touch-LCD-1.69** · integrated | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), `touchscreen` | Physical touch, recipe-follow cups in both directions, OTA and scale-state cycle. |
+| **Waveshare ESP32-S3-Touch-AMOLED-2.16** · integrated | 480 × 480 · 16 MB / 8 MB | [AMOLED branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216), `amoled216` | Physical rotation/touch, PWR cycles, battery retention and cups; latest display-fix cup still pending. |
 | **ESP32-S3, no display** · lightweight | 8 MB / 8 MB octal | `main`, root application | Feedback-port hardware evidence; exact-build limits apply. |
 | **ESP32-S3, no display** · integrated | 8 MB / 8 MB octal | `main`, `headless` | Local build checks; dedicated physical acceptance pending. |
-| **1.69-inch external-Hub preview** | 240 × 280 · 16 MB / 8 MB | `main`, root `GBS_TOUCHSCREEN=ON` | Simulator/client validation; needs a separate Hub. |
+| **1.69-inch external-Hub preview** | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), root `GBS_TOUCHSCREEN=ON` | Simulator/client validation; needs a separate Hub. |
 
 ### Grinder, machine and scale
 

@@ -16,7 +16,11 @@
   <img src="docs/images/project-cover.png" alt="Native AMOLED-Oberfläche mit synthetischen Demodaten.">
 </picture>
 
-**ESP-Mosaico / ESP32-S31 owners.** The S31 branch follows the target from each grinder recipe and checks the machine's A/B presets. [S31 setup and recipe-weight field results](https://github.com/zpmdd/gbs-anywhere-esp32/blob/codex/s31-mosaico-port/docs/MOSAICO.md#recipe-weight-field-comparison)
+**ESP32-S3 · Headless** · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+
+`main` · `sh firmware/integrated/tools/build-integrated.sh headless`
+
+**ESP-Mosaico / ESP32-S31 owners.** The S31 branch follows the target from each grinder recipe and checks the machine's A/B presets. [S31 setup and recipe-weight field results](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/s31/docs/MOSAICO.md#recipe-weight-field-comparison)
 
 Mahlkönig-Generic-WiFi-Rückmeldung und La-Marzocco-Cloud-Anbindung ohne dauerhaft
 laufenden Computer, Container oder NAS. Zur Wahl stehen eine kleine Bridge ohne
@@ -57,7 +61,7 @@ Maschinensteuerung. [Integrierte Firmware →](docs/INTEGRATED.md)
   Framebuffer-Vorschau in den integrierten Builds. Anwendungs-OTA erhält die NVS-Konfiguration.
 
 Die AMOLED-Anpassung liegt im öffentlichen Branch
-[`codex/amoled-216-local-adaptation`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/codex/amoled-216-local-adaptation)
+[`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216)
 und ist noch nicht in `main` enthalten.
 
 ## Oberfläche
@@ -78,11 +82,11 @@ Die Bilder sind keine Gerätefotos und kein Nachweis eines neuen Praxistests.
 
 | Board / Variante | Display · Flash / PSRAM | Quelle und Stand |
 | --- | --- | --- |
-| **Waveshare ESP32-S3-Touch-LCD-1.69**, integriert | 240 × 280 · 16 MB / 8 MB | `main`, `touchscreen`; Touch, Rezeptübernahme in beide Richtungen, OTA und Waagenstatus praktisch geprüft. |
+| **Waveshare ESP32-S3-Touch-LCD-1.69**, integriert | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), `touchscreen`; Touch, Rezeptübernahme in beide Richtungen, OTA und Waagenstatus praktisch geprüft. |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.16**, integriert | 480 × 480 · 16 MB / 8 MB | AMOLED-Branch, `amoled216`; Rotation, PWR-Zyklen, Akkuhistorie und Bezüge geprüft. Letzte Anzeigekorrektur benötigt noch einen Praxistest über mehrere Bezüge. |
 | **ESP32-S3 ohne Display**, schlanke Bridge | 8 MB / 8 MB octal | `main`, Root-Anwendung; Praxisergebnisse gelten jeweils für den geprüften Build. |
 | **ESP32-S3 ohne Display**, integriert | 8 MB / 8 MB octal | `main`, `headless`; lokal gebaut, eigene Hardwareabnahme steht aus. |
-| **1,69-Zoll-Vorschau mit externem Hub** | 240 × 280 · 16 MB / 8 MB | `main`, Root-`GBS_TOUCHSCREEN=ON`; Simulator/Client geprüft, separater Hub erforderlich. |
+| **1,69-Zoll-Vorschau mit externem Hub** | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), Root-`GBS_TOUCHSCREEN=ON`; Simulator/Client geprüft, separater Hub erforderlich. |
 
 | Kaffeegerät | Umfang |
 | --- | --- |

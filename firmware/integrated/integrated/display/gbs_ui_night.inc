@@ -1,24 +1,6 @@
 /* Mosaico-only layout. The shared AMOLED code still supplies every status,
  * action, freshness decision, flow node and selected or pending preset. */
-LV_FONT_DECLARE(gbs_spacing_16)
-LV_FONT_DECLARE(gbs_spacing_18)
 static lv_obj_t *spacing_line;
-
-static bool spacing_confirmed(void)
-{
-    return ui.bridge.grind_um10 && ui.bridge.recipe_um10;
-}
-
-static const char *spacing_caption(char *text, size_t size)
-{
-    if (ui.bridge.adjustment_checking) return "正在核对调磨";
-    if (!spacing_confirmed()) return "调磨状态未确认";
-    int change = (int)ui.bridge.recipe_um10 - ui.bridge.grind_um10;
-    if (!change) return "间距未变";
-    int amount = change < 0 ? -change : change;
-    snprintf(text, size, "%s %d.%d µm", change > 0 ? "已调粗" : "已调细", amount / 10, amount % 10);
-    return text;
-}
 
 static void night_header(void)
 {
@@ -152,14 +134,5 @@ static void night_glance(gbs_ui_stage_t stage,const char *title,const char *subt
     set(F_GLANCE_CAPTION,caption);
     refresh_color(ui.fields[F_GLANCE_CAPTION],LV_STYLE_TEXT_COLOR,lv_color_hex(metric?MUTED:accent),0);
 
-    gbs_scene_t scene=SCENE_WIDE;
-    if(received) scene=confirmed?SCENE_CONFIRMED:ui.bridge.adjustment_checking?SCENE_CHECKING:SCENE_UNKNOWN;
-    else if(stage==GBS_UI_SENDING) scene=SCENE_WAIT;
-    else if(stage==GBS_UI_WAIT && !manual && !closing) {
-        const char *phase=ui.bridge.recipe_phase;
-        if(recipe_active && (!strcmp(phase,"waiting") || !strcmp(phase,"reading"))) scene=SCENE_GRIND;
-        else if(recipe_active && !strcmp(phase,"applying")) scene=SCENE_APPLY;
-        else if(!detail) scene=SCENE_WAIT;
-    }
-    gbs_scene_select(scene,confirmed?(int)ui.bridge.recipe_um10-ui.bridge.grind_um10:0);
+    select_equipment(stage,received,manual,closing,recipe_active,detail);
 }

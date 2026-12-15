@@ -7,7 +7,7 @@
 #include <string.h>
 #include <sys/time.h>
 #include "esp_http_client.h"
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 #include "esp_tls_errors.h"
 #endif
 #include "esp_attr.h"
@@ -245,7 +245,7 @@ static esp_err_t request(const char *url,
     if (err == ESP_OK && encoded) err = esp_http_client_set_post_field(client, encoded, strlen(encoded));
     if (err == ESP_OK) err = esp_http_client_perform(client);
     *http_status = esp_http_client_get_status_code(client);
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
     if (unreachable && err == ESP_ERR_HTTP_CONNECT) {
         int tls_code = 0, flags = 0;
         int socket_error = esp_http_client_get_errno(client);
@@ -534,7 +534,7 @@ esp_err_t gbs_grinder_recipe(const char *uuid, gbs_recipe_match_t *match, unsign
     return err;
 }
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, int64_t expires_us,
                               gbs_spacing_t *out, gbs_export_info_t *info)
 {

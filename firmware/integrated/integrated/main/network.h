@@ -39,7 +39,7 @@ typedef struct {
     const char *stage;
 } gbs_export_info_t;
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 #include "grind_adjustment.h"
 esp_err_t gbs_grinder_spacing(const gbs_adjustment_cup_t *cup, int64_t expires_us,
                               gbs_spacing_t *out, gbs_export_info_t *info);

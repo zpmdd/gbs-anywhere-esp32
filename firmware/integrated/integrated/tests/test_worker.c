@@ -35,7 +35,7 @@ static gbs_coffee_t fake_coffee;
 static const char *ID = "11111111-1111-4111-8111-111111111111";
 static const char *NEW_ID = "33333333-3333-4333-8333-333333333333";
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 static unsigned spacing_calls;
 static esp_err_t spacing_error;
 static int64_t spacing_delay_us;
@@ -138,7 +138,7 @@ static void reset(void)
     memset(&grinder_health, 0, sizeof(grinder_health)); memset(&cloud_health, 0, sizeof(cloud_health));
     memset(&latest, 0, sizeof(latest)); memset(&current, 0, sizeof(current));
     memset(&answer, 0, sizeof(answer)); event_uuid[0]=0;
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
     memset(&adjustment,0,sizeof(adjustment));
     spacing_calls=0; spacing_error=ESP_OK; spacing_delay_us=0;
 #endif
@@ -345,7 +345,7 @@ static void long_cup_feedback(void)
     assert(ledger.last_duration_ms == 82315 && ledger.successes == 1 && gbs_seen(&ledger, ID));
 }
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 static bool modem_sleep, command_busy, session_ready;
 bool hub_wifi_station_has_ip(void) { return atomic_load(&wifi_online); }
 bool hub_wifi_modem_sleep(void) { return modem_sleep; }
@@ -452,7 +452,7 @@ static void feedback_receipts(void)
     puts("Grinder receipts: relist, measured timing, optional echoes, mismatches, no replay and restart passed");
 }
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 static void spacing_readback(void)
 {
     for (unsigned scenario=0; scenario<6; ++scenario) {
@@ -499,9 +499,12 @@ static void spacing_readback(void)
         assert(cJSON_GetObjectItem(a,"download_bytes")->valueint==282624);
         assert(cJSON_GetObjectItem(a,"login_ms")->valueint==850);
         assert(cJSON_GetObjectItem(a,"elapsed_ms")->valueint==7800);
-        if (scenario) assert(!cJSON_GetObjectItem(a,"grind_um10"));
+        if (scenario) assert(!cJSON_GetObjectItem(a,"grind_um10") &&
+                             !cJSON_GetObjectItem(a,"delta_um10") && !cJSON_GetObjectItem(a,"direction"));
         else assert(cJSON_GetObjectItem(a,"grind_um10")->valueint==1320 &&
-                    cJSON_GetObjectItem(a,"recipe_um10")->valueint==1336);
+                    cJSON_GetObjectItem(a,"recipe_um10")->valueint==1336 &&
+                    cJSON_GetObjectItem(a,"delta_um10")->valueint==16 &&
+                    !strcmp(cJSON_GetObjectItem(a,"direction")->valuestring,"coarser"));
         cJSON_Delete(j);
         if (!scenario) {
             const char *first=ID;
@@ -568,7 +571,7 @@ static void spacing_timeout(void)
 int main(void)
 {
     feedback_receipts();
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
     power_follow();
     spacing_readback();
     spacing_timeout();

@@ -1,5 +1,5 @@
 #include "gbs_ui.h"
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
 #include "gbs_scene.h"
 #endif
 #include "icons/gbs_icons.h"
@@ -68,7 +68,7 @@ LV_FONT_DECLARE(gbs_amoled_number_24);
 // RGB565-friendly values preserve the neutral charcoal and warm ivory on the LCD.
 #ifdef HUB_AMOLED_216
 enum { DEFAULT_BRIGHTNESS = 60, DEFAULT_DIM = false };
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
 enum { BG = 0x081222, SURFACE = 0x1e304a, LINE = 0x3b4e69, TEXT = 0xf6f9ff, MUTED = 0xbad1ed,
        GOLD = 0x90c0ff, GREEN = 0x90c0ff, WARN = 0xffc179, RED = 0xe99d8b };
 #else
@@ -77,8 +77,8 @@ enum { BG = 0x101410, SURFACE = 0x202820, LINE = 0x30382e, TEXT = 0xf4f0e4, MUTE
 #endif
 #else
 enum { DEFAULT_BRIGHTNESS = 75, DEFAULT_DIM = true };
-enum { BG = 0x101610, SURFACE = 0x202420, LINE = 0x343734, TEXT = 0xf4f0e4, MUTED = 0xbabdb6,
-       GOLD = 0xe3bb83, GREEN = 0x9fd2aa, WARN = 0xf0c178, RED = 0xeaa28d };
+enum { BG = 0x081222, SURFACE = 0x182d45, LINE = 0x344d69, TEXT = 0xf6f9ff, MUTED = 0xbad1ed,
+       GOLD = 0x90c0ff, GREEN = 0x90c0ff, WARN = 0xf0c178, RED = 0xeaa28d };
 #endif
 enum { BACK = 100, MINUS, PLUS, APPLY, CONFIRM, DISCARD, KEEP,
        MODE_MONITOR, MODE_ACTIVE, BRIGHTNESS, DIM, DISPLAY_SAVE, STEAM_TOGGLE,
@@ -94,8 +94,8 @@ static struct {
     gbs_ui_bridge_t bridge;
 #ifdef HUB_AMOLED_216
     gbs_ui_flow_t flow;
-    char saved_recipe_job_id[64];
 #endif
+    char saved_recipe_job_id[64];
     gbs_ui_machine_t machine, edit_snapshot;
     gbs_device_status_t device;
     bool auto_rotate, native_layout, manual_weight, home_requested, navigation_requested;
@@ -135,6 +135,43 @@ static struct {
     bool mode_draft, dim_draft;
     lv_obj_t *connection_dots[4], *steam_toggle, *choices[4], *confirm_button;
 } ui;
+#ifdef HUB_EQUIPMENT_SCENE
+LV_FONT_DECLARE(gbs_font_16)
+LV_FONT_DECLARE(gbs_spacing_16)
+LV_FONT_DECLARE(gbs_spacing_18)
+
+static bool spacing_confirmed(void)
+{
+    return ui.bridge.grind_um10 && ui.bridge.recipe_um10;
+}
+
+static const char *spacing_caption(char *text, size_t size)
+{
+    if (ui.bridge.adjustment_checking) return "正在核对调磨";
+    if (!spacing_confirmed()) return "调磨状态未确认";
+    int change = (int)ui.bridge.recipe_um10 - ui.bridge.grind_um10;
+    if (!change) return "间距未变";
+    int amount = change < 0 ? -change : change;
+    snprintf(text, size, "%s %d.%d µm", change > 0 ? "已调粗" : "已调细", amount / 10, amount % 10);
+    return text;
+}
+
+static void select_equipment(gbs_ui_stage_t stage,bool received,bool manual,bool closing,
+                             bool recipe_active,bool detail)
+{
+    bool confirmed=received && !ui.bridge.adjustment_checking && spacing_confirmed();
+    gbs_scene_t scene=SCENE_WIDE;
+    if(received) scene=confirmed?SCENE_CONFIRMED:ui.bridge.adjustment_checking?SCENE_CHECKING:SCENE_UNKNOWN;
+    else if(stage==GBS_UI_SENDING) scene=SCENE_WAIT;
+    else if(stage==GBS_UI_WAIT && !manual && !closing) {
+        const char *phase=ui.bridge.recipe_phase;
+        if(recipe_active && (!strcmp(phase,"waiting") || !strcmp(phase,"reading"))) scene=SCENE_GRIND;
+        else if(recipe_active && !strcmp(phase,"applying")) scene=SCENE_APPLY;
+        else if(!detail) scene=SCENE_WAIT;
+    }
+    gbs_scene_select(scene,confirmed?(int)ui.bridge.recipe_um10-ui.bridge.grind_um10:0);
+}
+#endif
 static uint32_t request_sequence;
 static gbs_ui_data_t *collections;
 #ifdef HUB_AMOLED_216
@@ -144,9 +181,7 @@ static const int presets[] = {20, 30, 35, 40};
 #endif
 static unsigned preset_value(unsigned index)
 {
-#ifdef HUB_AMOLED_216
     if(index==3) return ui.variable_weight;
-#endif
     return presets[index];
 }
 static void render(void);
@@ -316,7 +351,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y, int w,
 #else
     lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);
 #endif
-    lv_obj_set_style_bg_grad_color(b, lv_color_hex(filled ? 0xddb477 : 0x1a1e1a), 0);
+    lv_obj_set_style_bg_grad_color(b, lv_color_hex(filled ? GOLD : SURFACE), 0);
     lv_obj_set_style_bg_grad_dir(b, LV_GRAD_DIR_VER, 0);
     lv_obj_t *t = label(b, text, 0, 0, w - 4, &gbs_font_14_bold, filled ? BG : TEXT);
     centered(t); lv_obj_center(t);
@@ -504,14 +539,12 @@ static void toggle_rotation(void)
 static void event(lv_event_t *e)
 {
     int a = (int)(intptr_t)lv_event_get_user_data(e);
-#ifdef HUB_AMOLED_216
     if(a==PRESET+3 && lv_event_get_code(e)==LV_EVENT_LONG_PRESSED) {
         if(ui.control==GBS_UI_CONTROL_PENDING || lv_obj_has_state(lv_event_get_target(e),LV_STATE_DISABLED)) return;
         lv_indev_t *input=lv_indev_get_act();
         if(input) lv_indev_wait_release(input);
         gbs_ui_show(GBS_PAGE_VARIABLE_WEIGHT); return;
     }
-#endif
     if(a==GBS_PAGE_SCHEDULE_EDIT) {
         if(ui.control==GBS_UI_CONTROL_PENDING||!ui.data[GBS_DATA_SCHEDULE].editable||ui.data[GBS_DATA_SCHEDULE].state!=GBS_DATA_READY||ui.selected_stale||!ui.selected_schedule.id[0]) return;
         ui.schedule_draft=ui.selected_schedule; ui.schedule_submitted=false; ui.dirty=ui.conflict=false;
@@ -699,38 +732,22 @@ static void home(void)
         lv_obj_t *b = button(lv_scr_act(), "", 10 + 56 * i, 168, 50, 44, PRESET + i, false);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(b, 0, 0);
         ui.presets[i] = b;
+        if(i==3) lv_obj_add_event_cb(b,event,LV_EVENT_LONG_PRESSED,(void *)(intptr_t)(PRESET+3));
         lv_obj_t *face = box(b, 0, 5, 50, 34, SURFACE); ui.preset_faces[i] = face;
         lv_obj_set_style_border_width(face, 1, 0); lv_obj_set_style_border_color(face, lv_color_hex(LINE), 0);
-        lv_obj_set_style_bg_grad_color(face, lv_color_hex(0x1a1e1a), 0); lv_obj_set_style_bg_grad_dir(face, LV_GRAD_DIR_VER, 0);
-        char text[12]; snprintf(text, sizeof(text), "%dg", presets[i]);
+        lv_obj_set_style_bg_grad_color(face, lv_color_hex(SURFACE), 0); lv_obj_set_style_bg_grad_dir(face, LV_GRAD_DIR_VER, 0);
+        char text[12]; snprintf(text, sizeof(text), "%ug", preset_value(i));
         lv_obj_t *t = label(face, text, 0, 0, 50, &gbs_number_16, TEXT); centered(t); lv_obj_center(t);
     }
-    lv_obj_t *card = button(lv_scr_act(), "", 10, 212, 220, 62, GBS_PAGE_LINK, false);
-    gbs_ui_stage_t stage = gbs_ui_stage(&ui.bridge);
-    uint32_t tone = stage == GBS_UI_UNKNOWN || stage == GBS_UI_INVALID || stage == GBS_UI_STORAGE || stage == GBS_UI_PAIRING ? RED :
-                    stage == GBS_UI_READY || stage == GBS_UI_RECEIVED || stage == GBS_UI_MONITOR ? GREEN : WARN;
-    if (stage == GBS_UI_GRINDER || stage == GBS_UI_WIFI || stage == GBS_UI_PAIRING || stage == GBS_UI_STORAGE) {
-        icon(card, GBS_ICON_ALERT_CIRCLE, 9, 17, 25, tone);
-        field(card, F_STAGE, 42, 8, 171, &gbs_font_14_bold, TEXT);
-        field(card, F_TIMER_CAPTION, 42, 31, 100, &gbs_font_12, MUTED);
-        field(card, F_TIME, 143, 28, 76, &gbs_number_20, WARN);
-    } else {
-        icon(card, GBS_ICON_LINK, 9, 7, 20, tone);
-        label(card, "磨豆机联动", 36, 7, 111, &gbs_font_14_bold, TEXT);
-        field(card, F_STAGE, 26, ui.bridge.job ? 25 : 31, 112, &gbs_font_12, MUTED);
-        lv_obj_t *dot = box(card, 11, ui.bridge.job ? 32 : 38, 7, 7, tone); lv_obj_set_style_radius(dot, 4, 0);
-        if (ui.bridge.job) {
-            field(card, F_TARGET, 11, 43, 142, &gbs_font_10, MUTED);
-            field(card, F_TIMER_CAPTION, 150, 8, 68, &gbs_font_12, MUTED);
-            field(card, F_TIME, 140, 31, 79, &gbs_number_24, TEXT);
-        } else {
-            icon(card, GBS_ICON_CHEVRON_RIGHT, 201, 12, 17, MUTED);
-            if (stage != GBS_UI_UNKNOWN && stage != GBS_UI_INTERRUPTED && stage != GBS_UI_INVALID) {
-                rule(card, 77, 36, 1, 14);
-                field(card, F_HOME_HINT, 88, 31, 119, &gbs_font_12, MUTED);
-            }
-        }
-    }
+    lv_obj_t *card=button(lv_scr_act(),"",6,212,228,64,GBS_PAGE_LINK,false);
+    lv_obj_set_style_bg_color(card,lv_color_hex(BG),0);
+    lv_obj_set_style_bg_grad_dir(card,LV_GRAD_DIR_NONE,0);
+    lv_obj_set_style_border_width(card,0,0);
+    field(card,F_STAGE,6,2,134,&gbs_font_14_bold,TEXT);
+    field(card,F_HOME_HINT,6,23,138,&gbs_font_12,MUTED);
+    field(card,F_GLANCE_CAPTION,6,40,140,&gbs_spacing_16,GOLD);
+    field(card,F_TIME,74,36,66,&gbs_number_20,GOLD);
+    gbs_scene_open(lv_scr_act());
 }
 
 #endif
@@ -740,7 +757,7 @@ static void bottom(const char *title, int action, bool filled)
     lv_obj_t *b = button(lv_scr_act(), "", 10, 232, 220, 44, action, false);
     lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0); lv_obj_set_style_border_width(b, 0, 0);
     lv_obj_t *face = box(b, 0, 4, 220, 36, filled ? GOLD : SURFACE);
-    lv_obj_set_style_bg_grad_color(face, lv_color_hex(filled ? 0xddb477 : 0x1a1e1a), 0);
+    lv_obj_set_style_bg_grad_color(face, lv_color_hex(filled ? GOLD : SURFACE), 0);
     lv_obj_set_style_bg_grad_dir(face, LV_GRAD_DIR_VER, 0);
     lv_obj_set_style_border_width(face, 1, 0);
     lv_obj_set_style_border_color(face, lv_color_hex(filled ? 0xf0cb91 : LINE), 0);
@@ -846,12 +863,13 @@ static void linked_page(void)
     gbs_ui_stage_t stage = gbs_ui_stage(&ui.bridge);
     header(stage == GBS_UI_RECEIVED ? "联动结果" : stage == GBS_UI_UNKNOWN || stage == GBS_UI_CANCELING ? "联动状态" : "联动详情", true);
     if (stage == GBS_UI_RECEIVED) {
-        lv_obj_t *check = box(lv_scr_act(), 80, 50, 80, 80, BG);
+        lv_obj_t *check = box(lv_scr_act(), 90, 47, 60, 60, BG);
         lv_obj_set_style_radius(check, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_border_width(check, 3, 0); lv_obj_set_style_border_color(check, lv_color_hex(GREEN), 0);
-        icon(lv_scr_act(), GBS_ICON_CHECK, 90, 59, 60, GREEN);
-        centered(field(lv_scr_act(), F_STAGE, 12, 130, 216, &gbs_font_20_bold, TEXT));
-        centered(label(lv_scr_act(), "磨豆机已确认接收", 12, 164, 216, &gbs_font_12, MUTED));
+        icon(lv_scr_act(), GBS_ICON_CHECK, 98, 54, 44, GREEN);
+        centered(field(lv_scr_act(), F_STAGE, 12, 107, 216, &gbs_font_20_bold, TEXT));
+        centered(field(lv_scr_act(),F_GLANCE_CAPTION,10,133,220,&gbs_spacing_16,GOLD));
+        centered(field(lv_scr_act(),F_GLANCE_PATH,10,155,220,&gbs_spacing_16,MUTED));
         rule(lv_scr_act(), 12, 181, 216, 1); metric_pair(187, true);
         bottom("返回首页", GBS_PAGE_HOME, true);
     } else if (stage == GBS_UI_UNKNOWN) {
@@ -1153,9 +1171,9 @@ static void render_content(void)
     memset(ui.preset_units,0,sizeof(ui.preset_units));
 #ifdef HUB_AMOLED_216
     am_top=false;
-#ifdef HUB_MOSAICO
-    gbs_scene_close();
 #endif
+#ifdef HUB_EQUIPMENT_SCENE
+    gbs_scene_close();
 #endif
     memset(ui.choices,0,sizeof(ui.choices));
     memset(ui.mode_radio, 0, sizeof(ui.mode_radio));
@@ -1255,7 +1273,9 @@ static void render_content(void)
         row("提示音", NULL, 8, GBS_PAGE_SOUND);
         row("关于", "版本和上游来源", 9, GBS_PAGE_ABOUT);
 #else
-        row("关于", "版本和上游来源", 5, GBS_PAGE_ABOUT);
+        row("联动设置", NULL, 5, GBS_PAGE_SMART_STEAM);
+        row("秤电量", NULL, 6, GBS_PAGE_SCALE);
+        row("关于", "版本和上游来源", 7, GBS_PAGE_ABOUT);
 #endif
         break;
     case GBS_PAGE_MACHINE:
@@ -1335,6 +1355,30 @@ static void render_content(void)
         field(screen, F_STAGE, 18, 134, 204, &gbs_font_14, GOLD);
         label(screen, "详细日志可通过局域网查看。\n此页不展示身份与凭据。", 18, 179, 204, &gbs_font_12, MUTED);
         break;
+#ifndef HUB_AMOLED_216
+    case GBS_PAGE_SMART_STEAM: {
+        header("联动设置",false);
+        const int actions[]={GRINDER_FOLLOW_SAVE,SMART_STEAM_TOGGLE,USB_SETUP};
+        const char *titles[]={"跟随磨豆机","智能蒸汽","USB"};
+        for(unsigned i=0;i<3;++i) {
+            lv_obj_t *b=button(screen,"",10,51+54*i,220,46,actions[i],false);
+            label(b,titles[i],10,11,132,&gbs_font_16,TEXT);
+            const char *state=i==2?"10 min":i==1&&!ui.machine.smart_steam_available?"--":
+                (i?ui.machine.smart_steam.enabled:ui.follow_grinder)?"开启":"关闭";
+            label(b,state,154,13,60,&gbs_font_14_bold,GOLD);
+            if(i==1 && !ui.machine.smart_steam_available) lv_obj_add_state(b,LV_STATE_DISABLED);
+        }
+        centered(field(screen,F_DEVICE_NOTE,10,223,220,&gbs_font_14_bold,MUTED));
+        break;
+    }
+    case GBS_PAGE_SCALE:
+        header("秤电量",false);
+        centered(field(screen,F_SCALE,10,80,220,&gbs_font_16_bold,TEXT));
+        centered(field(screen,F_BATTERY,10,115,220,&gbs_number_40,GOLD));
+        centered(field(screen,F_DEVICE_NOTE,10,184,220,&gbs_font_12,MUTED));
+        bottom("刷新",SCALE_REFRESH,false);
+        break;
+#endif
     case GBS_PAGE_DISPLAY: {
         header("屏幕设置", false);
         label(screen, "亮度", 12, 56, 110, &gbs_font_16_bold, TEXT);
@@ -1397,7 +1441,7 @@ static void render_content(void)
                 lv_obj_add_state(b, LV_STATE_DISABLED);
                 lv_obj_set_style_opa(b,LV_OPA_COVER,LV_STATE_DISABLED);
                 lv_obj_set_style_bg_color(b,lv_color_hex(SURFACE),LV_STATE_DISABLED);
-                lv_obj_set_style_bg_grad_color(b,lv_color_hex(0x1a1e1a),LV_STATE_DISABLED);
+                lv_obj_set_style_bg_grad_color(b,lv_color_hex(SURFACE),LV_STATE_DISABLED);
                 lv_obj_set_style_border_color(b,lv_color_hex(ui.draft==levels[i]?GOLD:LINE),LV_STATE_DISABLED);
                 lv_obj_set_style_text_color(lv_obj_get_child(b,0),lv_color_hex(ui.draft==levels[i]?GOLD:MUTED),0);
             }
@@ -1580,6 +1624,49 @@ static void refresh(void)
         value(F_SECOND_RESULT, ui.bridge.successes ? ui.bridge.result_grams : NAN, "%.1f");
     }
     set(F_HOME_HINT, stage == GBS_UI_READY ? "等待新任务" : stage == GBS_UI_RECEIVED ? "查看最近结果" : "查看详情");
+#ifndef HUB_AMOLED_216
+    if(ui.page==GBS_PAGE_SMART_STEAM) {
+        set(F_DEVICE_NOTE,ui.preference_notice_until>ui.now?ui.preference_notice:"");
+    } else if(ui.page==GBS_PAGE_SCALE) {
+        bool live=ui.machine.available && !ui.machine.stale && !ui.machine.scale_stale &&
+                  ui.machine.scale_connected_known && ui.machine.scale_connected;
+        bool fresh=live && ui.machine.scale_battery_known;
+        set(F_SCALE,fresh?"当前电量":ui.machine.scale_battery_last_known?"上次电量":"暂无数据");
+        if(fresh || ui.machine.scale_battery_last_known)
+            snprintf(text,sizeof(text),"%u%%",fresh?ui.machine.scale_battery_percent:ui.machine.scale_battery_last_percent);
+        else strcpy(text,"--");
+        set(F_BATTERY,text);
+    } else if((ui.page==GBS_PAGE_LINK||ui.page==GBS_PAGE_TASK) && stage==GBS_UI_RECEIVED) {
+        set(F_GLANCE_CAPTION,spacing_caption(text,sizeof(text)));
+        if(spacing_confirmed() && !ui.bridge.adjustment_checking) {
+            snprintf(text,sizeof(text),"实磨 %.1f  →  目标 %.1f",ui.bridge.grind_um10/10.,ui.bridge.recipe_um10/10.);
+            set(F_GLANCE_PATH,text);
+        } else set(F_GLANCE_PATH,"");
+    } else if(ui.page==GBS_PAGE_HOME) {
+        bool received=stage==GBS_UI_RECEIVED && !ui.bridge.job;
+        bool recipe=ui.bridge.recipe_enabled && ui.bridge.recipe_current;
+        select_equipment(stage,received,false,ui.bridge.canceling,recipe,false);
+        if(received) {
+            snprintf(text,sizeof(text),"%.1fg · %.1fs",ui.bridge.result_grams,ui.bridge.result_seconds);
+            set(F_HOME_HINT,text);
+            set(F_GLANCE_CAPTION,spacing_caption(text,sizeof(text)));
+        } else if(ui.bridge.job) {
+            set(F_HOME_HINT,caption);
+            if(ui.bridge.target_grams>0) snprintf(text,sizeof(text),"%.0f g",ui.bridge.target_grams);
+            else text[0]=0;
+            set(F_GLANCE_CAPTION,text);
+            if(recipe && stage==GBS_UI_WAIT && gbs_ui_remaining(deadline,ui.now)>30) {
+                if(!strcmp(ui.bridge.recipe_phase,"applying")) set(F_STAGE,"正在同步配方");
+                else if(!strcmp(ui.bridge.recipe_phase,"reading")) set(F_STAGE,"读取配方中");
+                else if(!strcmp(ui.bridge.recipe_phase,"applied")) set(F_STAGE,"等待本杯结果");
+            }
+        } else {
+            set(F_GLANCE_CAPTION,"");
+            if(stage==GBS_UI_GRINDER) set(F_HOME_HINT,caption);
+        }
+        if(!deadline) set(F_TIME,"");
+    }
+#endif
     if(!native_home) {
         value(F_COFFEE, ui.machine.coffee, "%.1f");
         double steam_level = ui.machine.steam_target == 126 ? 1 : ui.machine.steam_target == 128 ? 2 : ui.machine.steam_target == 131 ? 3 : NAN;
@@ -1680,7 +1767,7 @@ static void refresh(void)
         refresh_num(ui.apply,LV_STYLE_OPA, LV_OPA_COVER, LV_STATE_DISABLED);
         lv_obj_t *face = lv_obj_get_child(ui.apply, 1);
         refresh_color(face,LV_STYLE_BG_COLOR, lv_color_hex(disabled ? SURFACE : GOLD), 0);
-        refresh_color(face,LV_STYLE_BG_GRAD_COLOR, lv_color_hex(disabled ? 0x1a1e1a : 0xddb477), 0);
+        refresh_color(face,LV_STYLE_BG_GRAD_COLOR, lv_color_hex(disabled ? SURFACE : GOLD), 0);
         refresh_color(face,LV_STYLE_BORDER_COLOR, lv_color_hex(disabled ? LINE : 0xf0cb91), 0);
         refresh_color(lv_obj_get_child(face, 0),LV_STYLE_TEXT_COLOR, lv_color_hex(disabled ? MUTED : BG), 0);
     }
@@ -1694,10 +1781,15 @@ static void refresh(void)
     }
     for (unsigned i = 0; i < 4; ++i) if (ui.presets[i]) {
         if(!native_home) {
-            bool selected = ui.machine.available && ui.machine.weight == presets[i];
+            bool selected = ui.machine.available && ui.machine.weight == preset_value(i);
+            if(i==3) {
+                char grams[10]; snprintf(grams,sizeof(grams),"%ug",preset_value(i));
+                lv_obj_t *label=lv_obj_get_child(ui.preset_faces[i],0);
+                if(strcmp(grams,lv_label_get_text(label))) lv_label_set_text(label,grams);
+            }
             refresh_color(ui.preset_faces[i],LV_STYLE_BG_COLOR, lv_color_hex(selected ? GOLD : SURFACE), 0);
-            refresh_color(ui.preset_faces[i],LV_STYLE_BG_GRAD_COLOR, lv_color_hex(selected ? 0xddb477 : 0x1a1e1a), 0);
-            refresh_color(ui.preset_faces[i],LV_STYLE_BORDER_COLOR, lv_color_hex(selected ? 0xf2cc91 : LINE), 0);
+            refresh_color(ui.preset_faces[i],LV_STYLE_BG_GRAD_COLOR, lv_color_hex(selected ? GOLD : SURFACE), 0);
+            refresh_color(ui.preset_faces[i],LV_STYLE_BORDER_COLOR, lv_color_hex(selected ? GOLD : LINE), 0);
             refresh_color(lv_obj_get_child(ui.preset_faces[i], 0),LV_STYLE_TEXT_COLOR, lv_color_hex(selected ? BG : TEXT), 0);
         }
         if (blocked || !gbs_ui_can_control(GBS_ACTION_WEIGHT,&ui.machine)) lv_obj_add_state(ui.presets[i], LV_STATE_DISABLED); else lv_obj_clear_state(ui.presets[i], LV_STATE_DISABLED);
@@ -1757,7 +1849,6 @@ void gbs_ui_set_data(const gbs_ui_data_t *data)
     if(ui.data_page[data->kind]>=pages) ui.data_page[data->kind]=pages-1;
     if((data_page()&&data_kind()==data->kind)||plan_editor()) render();
 }
-#ifdef HUB_AMOLED_216
 static void remember_weight(double grams)
 {
     if(!gbs_ui_variable_weight_valid(grams) || grams==ui.variable_weight) return;
@@ -1768,6 +1859,7 @@ static void remember_weight(double grams)
     }
 }
 
+#ifdef HUB_AMOLED_216
 static void cup_tone_once(unsigned bit,gbs_tone_t tone,bool audible)
 {
     if(ui.cup_tone_nodes&bit) return;
@@ -1822,7 +1914,6 @@ void gbs_ui_set_bridge(const gbs_ui_bridge_t *s)
     if(s->job&&(!ui.bridge.job||s->job_deadline_ms!=ui.bridge.job_deadline_ms)) {
         ui.manual_weight=false; ui.previous_weight=ui.machine.available&&!ui.machine.stale?ui.machine.weight:NAN;
     }
-#ifdef HUB_AMOLED_216
     if(s->valid && s->job && s->recipe_enabled && s->recipe_current && s->recipe_log_valid &&
        s->job_id[0] && !strcmp(s->job_id,s->recipe_job_id) && !strcmp(s->recipe_phase,"applied") &&
        strcmp(ui.saved_recipe_job_id,s->job_id)) {
@@ -1830,7 +1921,6 @@ void gbs_ui_set_bridge(const gbs_ui_bridge_t *s)
         // Repeated cup snapshots must not replace a later manual override.
         if(!ui.manual_weight) remember_weight(s->recipe_grams);
     }
-#endif
     ui.bridge = *s;
 #ifdef HUB_AMOLED_216
     gbs_ui_flow_update(&ui.flow,s);
@@ -1844,7 +1934,7 @@ void gbs_ui_set_bridge(const gbs_ui_bridge_t *s)
         else if(ui.control==GBS_UI_CONTROL_FAILED) queue_tone(GBS_TONE_FAILURE);
 #endif
     }
-#ifdef HUB_MOSAICO
+#if defined(HUB_EQUIPMENT_SCENE) && defined(HUB_AMOLED_216)
     // Keep the native home objects and the in-flight camera pose across updates.
     if(ui.page==GBS_PAGE_HOME && ui.native_layout) { refresh(); return; }
 #endif
@@ -1865,7 +1955,7 @@ void gbs_ui_set_machine(const gbs_ui_machine_t *s)
         ui.edit_revision = s->revision;
         ui.edit_snapshot = *s;
     }
-#ifdef HUB_MOSAICO
+#if defined(HUB_EQUIPMENT_SCENE) && defined(HUB_AMOLED_216)
     if(ui.page==GBS_PAGE_HOME && ui.native_layout) { refresh(); return; }
 #endif
     bool choices_changed=parameter()&&choice_label(parameter()->action,0)&&old!=current_value();
@@ -1886,9 +1976,7 @@ void gbs_ui_control_result(uint32_t request_id, gbs_ui_control_t result)
     if(result==GBS_UI_CONTROL_CONFIRMED&&!gbs_ui_machine_action(ui.action)&&!ui.schedule_submitted) queue_tone(GBS_TONE_SUCCESS);
 #endif
     if (result == GBS_UI_CONTROL_CONFIRMED) {
-#ifdef HUB_AMOLED_216
         if(ui.action==GBS_ACTION_WEIGHT) remember_weight(ui.requested);
-#endif
         if(ui.schedule_submitted) { ui.selected_schedule=ui.schedule_draft; ui.selected_stale=false; }
         ui.conflict=false;
         if(editor()) { ui.initial=ui.draft=ui.page==GBS_PAGE_VARIABLE_WEIGHT?ui.requested:current_value(); ui.edit_snapshot=ui.machine; }

@@ -56,7 +56,7 @@ typedef esp_err_t (*hub_ble_worker_job_fn)(void *context);
 
 esp_err_t hub_ble_init(void);
 esp_err_t hub_ble_start_worker(void);
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 void hub_ble_wake_worker(void);
 #endif
 esp_err_t hub_ble_run_worker_job(

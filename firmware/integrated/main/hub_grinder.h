@@ -6,6 +6,9 @@
 esp_err_t hub_grinder_start(void);
 bool hub_grinder_state(char *buffer, size_t size);
 bool hub_grinder_set_active(bool enabled);
+#if defined(HUB_GRINDER) && !defined(HUB_TOUCHSCREEN)
+bool hub_grinder_set_follow(bool enabled);
+#endif
 // Read-only guard for optional work; never reserves or delays job admission.
 bool hub_grinder_busy(void);
 

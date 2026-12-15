@@ -13,7 +13,12 @@ extern const uint8_t image_end[] asm("_binary_mosaico_rgb_end");
 /* Only the area behind the two machines changes. Pixels are native RGB565;
  * zero in a cutout is transparent. The real panel handles rotation. */
 enum { X=240, Y=72, W=240, H=192,
-       LARGE=344*344, SMALL=160*160, TALL=146*374, SHORT=66*170,
+#ifdef HUB_MOSAICO
+       LARGE=344*344, TALL=146*374,
+#else
+       LARGE=0, TALL=0,
+#endif
+       SMALL=160*160, SHORT=66*170,
        PIXELS=LARGE+TALL+SMALL+SHORT };
 /* Camera and lighting are interpolated together. A new move always departs
  * from the last rendered pose, including an interrupted zoom or a partial pan. */
@@ -42,6 +47,13 @@ static struct {
     int first_row;
 } scene;
 
+#ifdef HUB_AMOLED_216
+enum { VIEW_X=X, VIEW_Y=Y, SCALE=1 };
+#else
+enum { VIEW_X=150, VIEW_Y=212, SCALE=3 };
+#endif
+enum { VIEW_W=W/SCALE, VIEW_H=H/SCALE };
+
 static inline uint16_t mix(uint16_t a,uint16_t b,unsigned alpha)
 {
     if(!alpha) return a;
@@ -63,7 +75,7 @@ static float falloff(int dx,int dy,int rx,int ry)
 static bool prepare(void)
 {
     if(scene.pixels) return true;
-    const size_t bytes=(W*H*2+PIXELS)*sizeof(uint16_t);
+    const size_t bytes=(W*H*2+PIXELS+(SCALE==1?0:VIEW_W*VIEW_H))*sizeof(uint16_t);
 #ifdef ESP_PLATFORM
     if((uintptr_t)image_end-(uintptr_t)image_start!=PIXELS*2) return false;
     uint16_t *buf=heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
@@ -73,6 +85,9 @@ static bool prepare(void)
     uint16_t *buf=malloc(bytes);
     if(!buf) return false;
     FILE *f=fopen(GBS_ART_PATH,"rb");
+#ifndef HUB_MOSAICO
+    if(f && fseek(f, (344*344+146*374)*2, SEEK_SET)) { fclose(f); free(buf); return false; }
+#endif
     bool ok=f && fread(buf+W*H*2,2,PIXELS,f)==PIXELS && fgetc(f)==EOF;
     if(f) fclose(f);
     if(!ok) { free(buf); return false; }
@@ -89,8 +104,8 @@ static bool prepare(void)
         int r=1+(int)(light*6.7f+d/16.f),g=4+(int)(light*20.2f+d/16.f),b=4+(int)(light*15.f+d/16.f);
         scene.light[j*W+i]=(uint16_t)((r<<11)|(g<<5)|b);
     }
-    scene.image=(lv_img_dsc_t){.header={.w=W,.h=H,.cf=LV_IMG_CF_TRUE_COLOR},
-        .data_size=W*H*2,.data=(const uint8_t *)scene.pixels};
+    scene.image=(lv_img_dsc_t){.header={.w=VIEW_W,.h=VIEW_H,.cf=LV_IMG_CF_TRUE_COLOR},
+        .data_size=VIEW_W*VIEW_H*2,.data=(const uint8_t *)(SCALE==1?scene.pixels:scene.art+PIXELS)};
     return true;
 }
 
@@ -120,7 +135,7 @@ static void cutout(float x,float y,float h,bool grinder,unsigned opacity)
     int y0=limit((int)y-Y,H),y1=limit((int)(y+h+1)-Y,H);
     if(y0<scene.first_row)y0=scene.first_row;
     if(x0>=x1 || y0>=y1) return;
-    bool large=h>206;
+    bool large=LARGE!=0 && h>206;
     int sw=grinder?(large?146:66):(large?344:160);
     int sh=grinder?(large?374:170):sw;
     const uint16_t *src=scene.art+(grinder?(large?LARGE:LARGE+TALL+SMALL):(large?0:LARGE+TALL));
@@ -345,6 +360,23 @@ void gbs_scene_close(void)
     scene.view=NULL;
 }
 
+/* Keep the same camera timeline on the 240 x 280 LCD. Average samples
+ * in RGB565 before handing a native-size strip to LVGL and the SPI driver. */
+static void compose_view(void)
+{
+#ifndef HUB_AMOLED_216
+    uint16_t *dst=scene.art+PIXELS;
+    for(int j=scene.first_row/SCALE;j<VIEW_H;++j) {
+        const uint16_t *row=scene.pixels+j*SCALE*W;
+        for(int i=0;i<VIEW_W;++i) {
+            const uint16_t *a=row+i*SCALE;
+            uint16_t top=mix(a[0],a[2],16),bottom=mix(a[2*W],a[2*W+2],16);
+            dst[j*VIEW_W+i]=mix(mix(top,bottom,16),a[W+1],12);
+        }
+    }
+#endif
+}
+
 void gbs_scene_open(lv_obj_t *screen)
 {
     if(!prepare()) return;
@@ -365,10 +397,11 @@ void gbs_scene_open(lv_obj_t *screen)
         scene.confirmed_at+=gap;
         scene.new_segment=true;
     }
+    compose_view();
     scene.view=lv_img_create(screen);
     lv_img_set_src(scene.view,&scene.image);
     lv_obj_clear_flag(scene.view,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_pos(scene.view,X,Y);
+    lv_obj_set_pos(scene.view,VIEW_X,VIEW_Y);
 }
 
 static bool receipt(gbs_scene_t s)
@@ -493,7 +526,8 @@ bool gbs_scene_step(uint32_t now)
     scene.slow=slow;
     unsigned fps=slow?10:30;
     scene.next=scene.since+((ms*fps/1000+1)*1000+fps-1)/fps;
-    lv_area_t area={X,Y+scene.first_row,X+W-1,Y+H-1};
+    compose_view();
+    lv_area_t area={VIEW_X,VIEW_Y+scene.first_row/SCALE,VIEW_X+VIEW_W-1,VIEW_Y+VIEW_H-1};
     lv_obj_invalidate_area(scene.view,&area);
     return true;
 }

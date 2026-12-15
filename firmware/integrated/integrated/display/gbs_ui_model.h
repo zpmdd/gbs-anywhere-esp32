@@ -10,10 +10,8 @@ typedef struct {
     char recipe_phase[24], job_id[64];
     char flow_job_id[64], recipe_job_id[64];
     bool recipe_current;
-#ifdef HUB_MOSAICO
     bool adjustment_checking;
     uint16_t grind_um10, recipe_um10;
-#endif
     bool recipe_enabled;
     bool recipe_log_valid, flow_result_valid, flow_time_only;
     int64_t observed_ms, job_deadline_ms, answer_deadline_ms, retry_at_ms;

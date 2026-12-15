@@ -20,7 +20,7 @@
 #include "freertos/task.h"
 #include "hub_cloud.h"
 #include "hub_features.h"
-#ifdef HUB_TOUCHSCREEN
+#ifdef HUB_GRINDER
 #include "gbs_smart_steam.h"
 #endif
 #ifdef HUB_GRINDER
@@ -417,7 +417,7 @@ bool hub_command_side_effect_allowed(void)
 #else
     if (automatic) return false;
 #endif
-#ifdef HUB_TOUCHSCREEN
+#ifdef HUB_GRINDER
     if (steam && !gbs_smart_steam_write_allowed()) return false;
 #else
     if (steam) return false;
@@ -1116,7 +1116,7 @@ hub_command_submit_status_t hub_command_submit(
         );
         return HUB_COMMAND_QUEUE_FULL;
     }
-#ifdef HUB_TOUCHSCREEN
+#ifdef HUB_GRINDER
     if (!item.request.automatic_steam && (item.request.kind == HUB_COMMAND_STEAM_ENABLED
         || item.request.kind == HUB_COMMAND_STEAM_LEVEL || item.request.kind == HUB_COMMAND_STEAM_TEMPERATURE))
         gbs_smart_steam_manual_override();

@@ -1,7 +1,7 @@
 /* Native 480 px layouts use the approved assets and retain the shared control handlers. */
 #include <time.h>
 /* The RGB565 surface uses the nearest representable shade to the approved #20271e. */
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
 enum { AM_OFFLINE=0x718197, AM_ERROR=0xf08f83, AM_FUTURE=0x91a8c8,
        NODE_Y=277, NODE_SIZE=26, RING_SIZE=30, NODE_LABEL=310,
        KEYS_Y=318, KEY_HEIGHT=68, FACE_Y=6, FACE_HEIGHT=56, KEY_BASE=39, KEY_INK=BG };
@@ -94,7 +94,7 @@ static void amoled_top(void)
         if(i==3)am_scale_hit=hit;
     }
 }
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
 #include "gbs_ui_night.inc"
 #endif
 static void amoled_home(void)
@@ -103,7 +103,7 @@ static void amoled_home(void)
     amoled_top();
     const char *names[]={"磨粉","配方","设定","结果","回传"};
     for(unsigned i=0;i<4;++i) {
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         lv_obj_t *line=am_lines[i]=box(lv_scr_act(),72+91*i,NODE_Y-1,63,2,LINE);
 #else
         lv_obj_t *line=box(lv_scr_act(),76+91*i,122,55,3,AM_FUTURE);
@@ -120,7 +120,7 @@ static void amoled_home(void)
         am_node_labels[i]=amoled_text(lv_scr_act(),names[i],22+91*i,NODE_LABEL,72,&gbs_font_16_semibold,AM_FUTURE);
         centered(am_node_labels[i]);
     }
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     night_header();
 #else
     amoled_field(F_GLANCE_STAGE,28,234,276,&gbs_font_30_semibold,TEXT);
@@ -140,7 +140,7 @@ static void amoled_home(void)
     for(unsigned i=0;i<4;++i) {
         lv_obj_t *b=ui.presets[i]=button(lv_scr_act(),"",24+110*i,KEYS_Y,102,KEY_HEIGHT,PRESET+i,false);
         lv_obj_set_style_bg_opa(b,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(b,0,0);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         lv_obj_set_style_opa(b,LV_OPA_90,LV_STATE_DISABLED);
 #endif
         lv_obj_t *face=ui.preset_faces[i]=box(b,0,FACE_Y,102,FACE_HEIGHT,SURFACE);
@@ -167,7 +167,7 @@ static void amoled_home(void)
     amoled_field(F_STEAM_TARGET,339,457,114,&gbs_font_16,MUTED);
     am_boiler_clock[1]=icon(lv_scr_act(),GBS_ICON_FLOW_CLOCK,271,438,21,GOLD);
     amoled_hit(256,391,200,77,GBS_PAGE_STEAM);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     // An opaque, non-interactive top layer lets LVGL skip 70+ controls per tile.
     gbs_scene_open(lv_scr_act());
 #endif
@@ -340,7 +340,7 @@ static bool amoled_settings_page(void)
         if(ui.machine.smart_steam_available)amoled_row(ui.body,"智能蒸汽",ui.machine.smart_steam.enabled?"已开启":"已关闭",7*68,68,GBS_PAGE_SMART_STEAM);
     } else {
         lv_obj_t *r=amoled_row(ui.body,"屏幕亮度",NULL,0,68,GBS_PAGE_BRIGHTNESS);lv_obj_t *v=field(r,F_BRIGHTNESS,302,20,122,&gbs_amoled_number_24,MUTED);lv_obj_set_style_text_align(v,LV_TEXT_ALIGN_RIGHT,0);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         r=amoled_row(ui.body,"跟随磨豆机","在线亮屏 · 离线待机",68,68,GRINDER_FOLLOW_SAVE);amoled_toggle(r,371,19,ui.follow_grinder);
         if(!ui.follow_grinder) {
             r=amoled_row(ui.body,"自动调暗 / 熄屏","60s 调暗 · 120s 熄屏",340,68,DIM_SAVE);amoled_toggle(r,371,19,ui.dim);
@@ -591,7 +591,7 @@ static void amoled_refresh(void)
         detail=ui.control>=GBS_UI_CONTROL_FAILED;
     }
     if(closing) {title="正在结束本杯";subtitle=timed_out?"本杯超时 · 尚无有效结果":"正在结束任务 · 等待确认";caption=timed_out?"本杯剩余":"取消剩余";color=GOLD;}
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     night_glance(stage,title,subtitle,caption,glyph,color,detail,manual,closing,timed_out,recipe,startup||app_check);
 #else
     const lv_font_t *headline=strlen(title)>18?&gbs_font_28_semibold:&gbs_font_30_semibold;
@@ -622,7 +622,7 @@ static void amoled_refresh(void)
         bool timeout=timed_out&&i==GBS_FLOW_RESULT&&node!=GBS_FLOW_DONE;
         if(timed_out&&i==GBS_FLOW_DELIVERY&&node!=GBS_FLOW_DONE)node=GBS_FLOW_SKIPPED;
         uint32_t tint=node==GBS_FLOW_DONE?GREEN:timeout||node==GBS_FLOW_ACTIVE||node==GBS_FLOW_UNKNOWN?WARN:node==GBS_FLOW_FAILED?RED:AM_FUTURE;
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         if(!timeout && node==GBS_FLOW_ACTIVE) tint=GOLD;
         if(i<4) refresh_color(am_lines[i],LV_STYLE_BG_COLOR,lv_color_hex(node==GBS_FLOW_DONE?GREEN:LINE),0);
 #endif

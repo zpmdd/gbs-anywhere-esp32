@@ -283,7 +283,7 @@ static void am_detail_link_refresh(void)
     bool recipe=ui.bridge.job&&ui.bridge.recipe_enabled&&stage==GBS_UI_WAIT;
     double old=(ui.bridge.job||manual)?ui.previous_weight:NAN;
     double target=manual?ui.requested:ui.bridge.job&&ui.bridge.recipe_grams>0?ui.bridge.recipe_grams:NAN;
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     am_details.spacing = !manual && stage == GBS_UI_RECEIVED && spacing_confirmed();
     const lv_font_t *headers = am_details.spacing ? &gbs_spacing_18 : &gbs_font_18;
     refresh_font(am_details.fields[AD_OLD_TITLE],headers,0);
@@ -328,7 +328,7 @@ static void am_detail_link_refresh(void)
         notice=ui.control==GBS_UI_CONTROL_CONFIRMED?"设定已完成，本次自动跟随已取消":"本次自动跟随已取消，请核对克重";
         if(!ui.bridge.job) notice=ui.control==GBS_UI_CONTROL_CONFIRMED?"设定已完成":"请核对克重";
     }
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     char spacing[48];
     bool receipt = stage == GBS_UI_RECEIVED && !manual;
     if (receipt) notice = spacing_caption(spacing, sizeof(spacing));
@@ -369,7 +369,7 @@ static void am_detail_record_refresh(void)
     am_detail_number(AD_MASS,0,unconfirmed?ui.bridge.unconfirmed_grams:ui.bridge.result_grams,"%.1f");
     am_detail_number(AD_SECONDS,1,unconfirmed?ui.bridge.unconfirmed_seconds:ui.bridge.result_seconds,
                      received && ui.bridge.capped_feedback_seconds>0 ? "%.3f" : "%.1f");
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     bool show_spacing = received && spacing_confirmed() && !(ui.bridge.capped_feedback_seconds>0);
     refresh_font(am_details.fields[AD_TITLE],show_spacing?&gbs_spacing_18:&gbs_font_18,0);
     if (show_spacing) {

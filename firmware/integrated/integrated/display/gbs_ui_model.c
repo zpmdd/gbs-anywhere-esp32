@@ -89,7 +89,6 @@ bool gbs_ui_parse_bridge(const char *json, gbs_ui_bridge_t *out)
     const cJSON *flow_id=cJSON_GetObjectItemCaseSensitive(j,"flow_job_uuid");
     if(cJSON_IsString(flow_id)&&strlen(flow_id->valuestring)<sizeof(next.flow_job_id)) strcpy(next.flow_job_id,flow_id->valuestring);
     else if(next.job) strcpy(next.flow_job_id,next.job_id);
-#ifdef HUB_MOSAICO
     const cJSON *adjustment = cJSON_GetObjectItemCaseSensitive(j, "adjustment");
     const cJSON *grind = cJSON_GetObjectItemCaseSensitive(adjustment, "grind_uuid");
     const cJSON *state = cJSON_GetObjectItemCaseSensitive(adjustment, "state");
@@ -104,7 +103,6 @@ bool gbs_ui_parse_bridge(const char *json, gbs_ui_bridge_t *out)
             next.recipe_um10 = (uint16_t)after;
         }
     }
-#endif
     const cJSON *grind_date=cJSON_GetObjectItemCaseSensitive(recipe,"grind_date");
     // These match fields are assigned only after the complete successful log is validated.
     next.recipe_log_valid=next.recipe_job_id[0]&&next.recipe_grams>=1&&next.recipe_grams<=200&&

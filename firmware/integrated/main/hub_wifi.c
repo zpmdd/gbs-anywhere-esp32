@@ -24,7 +24,7 @@ static const char *s_mode = "not-started";
 static bool s_legacy_mdns_service_added = false;
 static bool s_v2_mdns_service_added = false;
 static atomic_bool s_station_has_ip = ATOMIC_VAR_INIT(false);
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 static atomic_bool modem_sleep;
 
 bool hub_wifi_modem_sleep(void) { return atomic_load(&modem_sleep); }

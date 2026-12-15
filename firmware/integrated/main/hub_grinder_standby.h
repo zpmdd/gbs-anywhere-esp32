@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 typedef enum {
     HUB_PROBE_INCONCLUSIVE,
     HUB_PROBE_NETWORK_DOWN,

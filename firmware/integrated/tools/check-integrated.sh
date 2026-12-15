@@ -22,16 +22,17 @@ for name in logic worker pairing display_model device_policy mosaico_battery sca
    $sources "integrated/tests/test_$name.c" build-integrated-host/cJSON.o -lm -o "build-integrated-host/test_$name"
  "build-integrated-host/test_$name" integrated/tests/fixtures
 done
-cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -DHUB_MOSAICO \
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -DHUB_GRINDER=1 \
     -I integrated/tests/stubs -I main -I integrated/main -I "$json_dir" \
     integrated/main/logic.c main/hub_grinder_standby.c integrated/tests/test_worker.c \
-    build-integrated-host/cJSON.o -lm -o build-integrated-host/test_mosaico_worker
-build-integrated-host/test_mosaico_worker
-cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -DHUB_MOSAICO \
+    build-integrated-host/cJSON.o -lm -o build-integrated-host/test_integrated_worker
+build-integrated-host/test_integrated_worker
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -DHUB_GRINDER=1 \
     -I integrated/main -I integrated/display -I "$json_dir" \
     integrated/main/logic.c integrated/main/grind_adjustment.c integrated/display/gbs_ui_model.c \
     integrated/tests/test_grind_adjustment.c build-integrated-host/cJSON.o -lm -o build-integrated-host/test_grind_adjustment
 python tools/test_grind_adjustment.py
+python tools/test_headless_surface.py
 python integrated/tests/test_amoled_audio.py
 python integrated/tests/test_mosaico_orientation.py
 python integrated/tests/test_mosaico_power.py

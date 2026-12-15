@@ -1,7 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "gbs_ui.h"
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
 #include "gbs_scene.h"
 #endif
 #include <assert.h>
@@ -554,6 +554,67 @@ static void pointer_regressions(void)
     puts("pointer: coalesced drag release does not click a row; subsequent tap and left-button filtering passed");
 }
 
+#ifndef HUB_AMOLED_216
+static void lcd_advance(unsigned ms)
+{
+    for(unsigned t=0;t<ms;t+=20) {
+        lv_tick_inc(20);
+        if(gbs_scene_step(lv_tick_get())) lv_timer_ready(_lv_disp_get_refr_timer(NULL));
+        lv_timer_handler();
+    }
+    paint();
+}
+
+static void lcd_workflow(const char *directory)
+{
+    unsigned start=requests;
+    gbs_ui_init(submit,NULL);
+    scene(1);
+    lcd_advance(3000);
+    assert(!gbs_scene_active());
+    if(directory) save_screen(directory,"lcd-ready");
+    scene(2);
+    bridge.recipe_enabled=bridge.recipe_current=true;
+    strcpy(bridge.recipe_phase,"reading");
+    gbs_ui_set_bridge(&bridge);lcd_advance(1700);
+    if(directory) save_screen(directory,"lcd-reading");
+    strcpy(bridge.recipe_phase,"applying"); gbs_ui_set_bridge(&bridge);
+    lcd_advance(2700);
+    if(directory) save_screen(directory,"lcd-applying");
+    strcpy(bridge.recipe_phase,"applied");gbs_ui_set_bridge(&bridge);
+    lcd_advance(4800);
+    assert(gbs_scene_active() && find_text(lv_scr_act(),"等待本杯结果"));
+    if(directory) save_screen(directory,"lcd-wait");
+    scene(6);
+    bridge.adjustment_checking=true;gbs_ui_set_bridge(&bridge);lcd_advance(2200);
+    assert(find_text(lv_scr_act(),"正在核对调磨"));
+    if(directory) save_screen(directory,"lcd-return");
+    bridge.adjustment_checking=false;bridge.grind_um10=1334;bridge.recipe_um10=1350;
+    gbs_ui_set_bridge(&bridge);lcd_advance(7100);
+    assert(!gbs_scene_active() && find_text(lv_scr_act(),"已调粗 1.6 µm"));
+    if(directory) save_screen(directory,"lcd-result");
+    tap(190,240);paint();
+    assert(gbs_ui_page()==GBS_PAGE_LINK && find_text(lv_scr_act(),"已调粗 1.6 µm"));
+    if(directory) save_screen(directory,"lcd-receipt");
+    gbs_ui_show(GBS_PAGE_HOME);
+    bridge.recipe_um10=1314;gbs_ui_set_bridge(&bridge);paint();
+    assert(find_text(lv_scr_act(),"已调细 2.0 µm"));
+    bridge.recipe_um10=bridge.grind_um10=0;gbs_ui_set_bridge(&bridge);paint();
+    assert(find_text(lv_scr_act(),"调磨状态未确认"));
+    machine.smart_steam_available=true;gbs_ui_set_machine(&machine);
+    gbs_ui_show(GBS_PAGE_SMART_STEAM);paint();
+    if(directory) save_screen(directory,"lcd-options");
+    tap(76,74);paint();
+    machine.scale_battery_last_known=true; machine.scale_battery_last_percent=43;
+    gbs_ui_set_machine(&machine);gbs_ui_show(GBS_PAGE_SCALE);paint();
+    assert(find_text(lv_scr_act(),"43%"));
+    if(directory) save_screen(directory,"lcd-scale");
+    gbs_ui_show(GBS_PAGE_HOME);gbs_ui_set_variable_weight(38);paint();
+    assert(find_text(lv_scr_act(),"38g") && requests==start);
+    puts("LCD: camera, acknowledgement, adjustment, standby settings and retained scale reading passed");
+}
+#endif
+
 static void legacy_self_test(const char *directory)
 {
     assert(gbs_ui_dim_enabled());
@@ -670,7 +731,7 @@ static void amoled_refresh_test(void)
     tap(240,432);gbs_ui_control_result(command_id,GBS_UI_CONTROL_CONFIRMED);pending=false;assert_idle_refresh();
     puts("AMOLED refresh: unchanged native pages submit zero flushes; telemetry, selection and control changes still refresh");
 }
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
 enum { TEST_OK=0x90c0ff, TEST_SELECTION=0x90c0ff, TEST_OFFLINE=0x718197,
        TEST_LATER=0x91a8c8, TEST_BG=0x081222, TEST_MUTED=0xbad1ed, TEST_CURRENT=0x90c0ff,
        TEST_KEYS=318, TEST_NODE=26, TEST_CY=277 };
@@ -1627,7 +1688,7 @@ static void amoled_self_test(const char *directory)
     amoled_top_status_clock_test();
     amoled_early_cancel_test();
     amoled_wake_readiness_test(directory);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     gbs_ui_init(submit,NULL); scene(1); gbs_ui_set_grinder_follow(true);
     gbs_ui_show(GBS_PAGE_DISPLAY); paint();
     assert(find_text(lv_scr_act(),"跟随磨豆机") && !find_text(lv_scr_act(),"自动调暗 / 熄屏"));
@@ -1758,7 +1819,7 @@ static void approved_frame(const char *directory,const char *name,int64_t now)
         .battery_percent_known=true,.battery_percent=84,.charging_known=true,.observed_ms=now};
     gbs_ui_set_device(&device);
     gbs_ui_tick(now);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     gbs_scene_step(lv_tick_get()+5000);
 #endif
     paint(); visible_labels(lv_scr_act());
@@ -1771,7 +1832,7 @@ static void approved_frame(const char *directory,const char *name,int64_t now)
     save_screen(directory,name);
 }
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
 /* Advance LVGL independently of the synthetic job deadline. */
 static unsigned run_motion(unsigned duration)
 {
@@ -1877,7 +1938,7 @@ static void approved_review(const char *directory)
     bridge.job=bridge.pending=bridge.recipe_current=false; bridge.job_id[0]=0;
     bridge.successes=1; bridge.result_grams=30.2; bridge.result_seconds=27.7;
     strcpy(bridge.outcome,"success"); approved_frame(directory,"06-complete",53000);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     assert(find_text(lv_scr_act(),"调磨状态未确认"));
     bridge.adjustment_checking=true;
     gbs_ui_set_bridge(&bridge); paint(); visible_labels(lv_scr_act());
@@ -1931,7 +1992,7 @@ static void approved_review(const char *directory)
     gbs_ui_show(GBS_PAGE_WEIGHT); tap(373,340); tap(373,340);
     assert(find_text(lv_scr_act(),"应用 32g")); approved_frame(directory,"13-editor",10000);
     assert(requests==controls&&data_requests==reads);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     trajectory_test();
 #endif
     puts("Approved AMOLED review: 13 synthetic 480 x 480 frames, no device requests");
@@ -1961,6 +2022,7 @@ int main(int argc,char **argv)
         if(approved) approved_review(argv[2]); else if(review) visual_review(argv[2]); else if(WIDTH==480) amoled_self_test(argc>2?argv[2]:NULL); else legacy_self_test(NULL);
 #else
         legacy_self_test(argc>2?argv[2]:NULL);
+        lcd_workflow(argc>2?argv[2]:NULL);
 #endif
         SDL_Quit(); return 0;
     }
@@ -2002,7 +2064,7 @@ int main(int argc,char **argv)
         }
 #endif
         gbs_ui_tick(10000+now-scene_start);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         if(gbs_scene_step(lv_tick_get())) lv_timer_ready(_lv_disp_get_refr_timer(NULL));
 #endif
         lv_timer_handler(); SDL_Delay(10);

@@ -3673,7 +3673,7 @@ esp_err_t hub_ble_start_worker(void)
     return ESP_OK;
 }
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 void hub_ble_wake_worker(void)
 {
     if (ble_worker_handle) xTaskNotifyGive(ble_worker_handle);

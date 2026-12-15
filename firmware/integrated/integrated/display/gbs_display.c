@@ -3,12 +3,14 @@
 #include "gbs_hub_client.h"
 #include "gbs_smart_steam.h"
 #include "hub_onboarding.h"
-#ifdef HUB_MOSAICO
+#include "hub_grinder_standby.h"
+#ifdef HUB_EQUIPMENT_SCENE
 #include "gbs_scene.h"
 #include "hub_touchscreen.h"
-#include "hub_grinder_standby.h"
 #include "hub_wifi.h"
+#ifdef HUB_MOSAICO
 #include "esp_sleep.h"
+#endif
 #endif
 #include "driver/gpio.h"
 #ifdef HUB_AMOLED_216
@@ -64,16 +66,16 @@ static atomic_uint actual_brightness;
 static atomic_bool automatic_rotation;
 static atomic_uint physical_orientation, panel_wake_restores;
 #endif
+static atomic_uint variable_weight=40;
 static int64_t last_input;
+static bool manual_sleep;
 #ifdef HUB_AMOLED_216
 static bool touch_down;
-static bool manual_sleep;
 static gbs_touch_policy_t touch_policy;
 static lv_indev_t *pointer_input;
 static atomic_int touch_last_error;
 static atomic_bool physical_touch_down;
 static atomic_uint touch_idle_reports;
-static atomic_uint variable_weight=40;
 #else
 static bool wake_gesture;
 #endif
@@ -92,7 +94,7 @@ typedef struct {
     display_timing_t timing[PERF_COUNT];
     uint64_t flush_total_us;
     unsigned flush_count;
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     unsigned frames,intervals,longest_us,over_45ms,draw_max_us,transfer_errors;
     uint64_t motion_us;
 #endif
@@ -100,7 +102,7 @@ typedef struct {
 static display_performance_t performance;
 static portMUX_TYPE performance_lock=portMUX_INITIALIZER_UNLOCKED;
 
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
 /* Timestamp the last DMA completion, not the first tile submission.
  * Skip programmed holds and transitions between independent animations. */
 static atomic_uint pending_motion,completed_motion_us;
@@ -212,7 +214,17 @@ bool gbs_display_diagnostics_json(char *buffer,size_t size)
     if(extra<0 || (size_t)extra>=sizeof(board)-(size_t)board_count) return false;
 #endif
 #else
-    const char *board="";
+    char board[416]="";
+    int board_count=0;
+#endif
+#if defined(HUB_EQUIPMENT_SCENE) && !defined(HUB_MOSAICO)
+    int extra=snprintf(board+board_count,sizeof(board)-(size_t)board_count,
+        ",\"followGrinder\":%s,\"grinderStandby\":%s,\"wifiModemSleep\":%s,"
+        "\"motion\":{\"frames\":%u,\"intervals\":%u,\"us\":%" PRIu64 ",\"maxUs\":%u,\"over45ms\":%u,\"drawMaxUs\":%u,\"errors\":%u}",
+        hub_grinder_follow_enabled()?"true":"false",hub_grinder_standby_active()?"true":"false",
+        hub_wifi_modem_sleep()?"true":"false",perf.frames,perf.intervals,perf.motion_us,
+        perf.longest_us,perf.over_45ms,perf.draw_max_us,perf.transfer_errors);
+    if(extra<0 || (size_t)extra>=sizeof(board)-(size_t)board_count) return false;
 #endif
     int count=snprintf(buffer,size,"{\"ready\":%s,\"width\":%u,\"height\":%u,\"page\":%u,\"touchPresses\":%u,\"stackFreeBytes\":%u,\"renderedAtMs\":%u,\"dataTaskReady\":%s,\"startupError\":\"%s\",\"touchRawX\":%u,\"touchRawY\":%u,\"touchX\":%u,\"touchY\":%u,\"touchReadErrors\":%u,\"loopMaxGapMs\":%u,\"touchMaxGapMs\":%u,"
         "\"lvglLastUs\":%u,\"lvglMaxUs\":%u,\"flushLastUs\":%u,\"flushMaxUs\":%u,\"flushCount\":%u,\"flushTotalUs\":%" PRIu64 ","
@@ -232,7 +244,7 @@ bool gbs_display_diagnostics_json(char *buffer,size_t size)
 static bool flushed(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *context)
 {
     (void)io; (void)event; (void)context;
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     if(atomic_load(&pending_motion)) {
         atomic_store(&completed_motion_us,(unsigned)esp_timer_get_time());
         atomic_store(&pending_motion,0);
@@ -252,12 +264,12 @@ static void flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *colo
     size_t count=(area->x2-area->x1+1)*(area->y2-area->y1+1);
     for(size_t i=0;i<count;++i) colors[i].full=(colors[i].full>>8)|(colors[i].full<<8);
 #endif
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     if(drawing_motion && lv_disp_flush_is_last(driver)) atomic_store(&pending_motion,1);
 #endif
     esp_err_t err=esp_lcd_panel_draw_bitmap(panel,area->x1,area->y1,area->x2+1,area->y2+1,colors);
     if(err!=ESP_OK) {
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         atomic_store(&pending_motion,0);
         portENTER_CRITICAL(&performance_lock);
         ++performance.transfer_errors;
@@ -363,7 +375,7 @@ static bool submit(gbs_ui_action_t action,double value,uint32_t request_id,const
     const char *key=NULL;
     if(action==GBS_ACTION_BRIGHTNESS) key="brightness";
     else if(action==GBS_ACTION_DIM) key="dim";
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     else if(action==GBS_ACTION_GRINDER_FOLLOW && (value==0 || value==1)) key="follow_grinder";
 #endif
 #ifdef HUB_AMOLED_216
@@ -372,33 +384,29 @@ static bool submit(gbs_ui_action_t action,double value,uint32_t request_id,const
         if(!(value>=0 && value<=100) || value!=(unsigned)value) return false;
         key="volume";
     }
+#endif
     else if(action==GBS_ACTION_WEIGHT_PRESET) {
         if(!gbs_ui_variable_weight_valid(value)) return false;
         key="weight_preset";
     }
-#endif
     if(!key) return gbs_hub_submit(action,value,request_id,expected);
     nvs_handle_t nvs;
     esp_err_t err=nvs_open("gbs_display",NVS_READWRITE,&nvs);
     if(err!=ESP_OK) return false;
-#ifdef HUB_AMOLED_216
     uint8_t stored;
     if(nvs_get_u8(nvs,key,&stored)==ESP_OK && stored==(uint8_t)value) {
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         if(action==GBS_ACTION_GRINDER_FOLLOW) hub_grinder_follow_enable(value!=0);
 #endif
         if(action==GBS_ACTION_WEIGHT_PRESET) atomic_store(&variable_weight,(unsigned)value);
         nvs_close(nvs); return true;
     }
-#endif
     err=nvs_set_u8(nvs,key,(uint8_t)value);
     if(err==ESP_OK) err=nvs_commit(nvs);
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
     if(err==ESP_OK && action==GBS_ACTION_GRINDER_FOLLOW) hub_grinder_follow_enable(value!=0);
 #endif
-#ifdef HUB_AMOLED_216
     if(err==ESP_OK && action==GBS_ACTION_WEIGHT_PRESET) atomic_store(&variable_weight,(unsigned)value);
-#endif
     nvs_close(nvs); return err==ESP_OK;
 }
 
@@ -407,12 +415,12 @@ static bool read_data(gbs_ui_data_kind_t kind,void *context)
     (void)context; return gbs_hub_request_data(kind);
 }
 
-#ifdef HUB_AMOLED_216
 static bool refresh_scale(void *context)
 {
     (void)context; return gbs_hub_request_scale_refresh();
 }
 
+#ifdef HUB_AMOLED_216
 static void load_device_preferences(void)
 {
     uint8_t auto_rotate=0,volume=0,weight=40;
@@ -488,17 +496,31 @@ static void task(void *unused)
         nvs_get_u8(nvs,"brightness",&brightness); nvs_get_u8(nvs,"dim",&dim); nvs_close(nvs);
     }
     gbs_ui_set_preferences(brightness,dim!=0);
-#ifdef HUB_MOSAICO
+    gbs_ui_set_scale_refresh(refresh_scale);
+#ifndef HUB_AMOLED_216
+    uint8_t preset=40;
+    if(nvs_open("gbs_display",NVS_READONLY,&nvs)==ESP_OK) {
+        nvs_get_u8(nvs,"weight_preset",&preset);
+        nvs_close(nvs);
+    }
+    gbs_ui_set_variable_weight(preset);
+    atomic_store(&variable_weight,gbs_ui_variable_weight());
+#endif
+#ifdef HUB_EQUIPMENT_SCENE
     frame_signal=xSemaphoreCreateBinaryStatic(&frame_signal_storage);
     const esp_timer_create_args_t args={.callback=frame_due,.arg=frame_signal,.name="scene"};
     if(esp_timer_create(&args,&frame_timer)!=ESP_OK) frame_timer=NULL;
     gbs_ui_set_grinder_follow(hub_grinder_follow_enabled());
+#ifdef HUB_MOSAICO
     bool ai_interrupt=gbs_board_mosaico_enable_ai_wake();
     bool offline_settings=false;
+#else
+    bool was_standby=false;
+    int64_t standby_access_ms=0;
+#endif
 #endif
 #ifdef HUB_AMOLED_216
     load_device_preferences();
-    gbs_ui_set_scale_refresh(refresh_scale);
     gbs_board_amoled216_start_services();
     gbs_device_status_t previous_device={0};
     bool have_device=false;
@@ -508,8 +530,10 @@ static void task(void *unused)
     last_input=previous;
     for(;;) {
         int64_t now=esp_timer_get_time()/1000;
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         motion_stats();
+#endif
+#ifdef HUB_MOSAICO
         bool standby=hub_grinder_standby_active();
         if (!standby || gbs_ui_page()==GBS_PAGE_HOME || now-last_input>=120000) offline_settings=false;
         if (standby && !offline_settings) {
@@ -534,6 +558,9 @@ static void task(void *unused)
             lv_indev_wait_release(pointer_input);
             lv_obj_invalidate(lv_scr_act());
         }
+#endif
+#if defined(HUB_EQUIPMENT_SCENE) && !defined(HUB_MOSAICO)
+        int64_t previous_input=last_input;
 #endif
         int64_t model_us=0;
         bool model_updated=false;
@@ -614,9 +641,9 @@ static void task(void *unused)
             model_us+=esp_timer_get_time()-started;
             record_performance(PERF_MODEL,model_us);
         }
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         drawing_motion=false;
-        if(gbs_scene_active() && !manual_sleep && !atomic_load(&pending_motion)) {
+        if(gbs_scene_active() && backlight && !manual_sleep && !atomic_load(&pending_motion)) {
             motion_stats();
             int64_t before=esp_timer_get_time();
             if(gbs_scene_step(lv_tick_get())) {
@@ -636,10 +663,21 @@ static void task(void *unused)
         atomic_store(&current_page,gbs_ui_page());
         atomic_store(&stack_free,uxTaskGetStackHighWaterMark(NULL));
         atomic_store(&rendered_at,(unsigned)now);
-        if(gbs_ui_keep_awake()) last_input=now;
+        if(gbs_ui_keep_awake() && !hub_grinder_standby_active()) last_input=now;
         unsigned level=gbs_ui_backlight(gbs_ui_brightness(),gbs_ui_dim_enabled(),now-last_input,gbs_ui_keep_awake());
-#ifdef HUB_MOSAICO
+#ifdef HUB_EQUIPMENT_SCENE
         if(hub_grinder_follow_bound()) level=gbs_ui_brightness();
+#ifndef HUB_MOSAICO
+        // S3 keeps touch and the board keys available in standby. A local wake
+        // opens a two-minute opportunity to change settings even while offline.
+        bool standby=hub_grinder_standby_active();
+        if(standby!=was_standby) {
+            was_standby=standby;
+            standby_access_ms=0;
+            if(!standby) { manual_sleep=false; last_input=now; next_poll=next_render=0; }
+        } else if(standby && last_input>previous_input) standby_access_ms=now+120000;
+        if(standby && now>=standby_access_ms) level=0;
+#endif
 #endif
 #ifdef HUB_AMOLED_216
         if(manual_sleep) level=0;
@@ -657,8 +695,8 @@ static void task(void *unused)
             ledc_update_duty(LEDC_LOW_SPEED_MODE,LEDC_CHANNEL_0); backlight=level;
 #endif
         }
-#ifdef HUB_MOSAICO
-        if(gbs_scene_active() && !manual_sleep) { pace_motion(previous); continue; }
+#ifdef HUB_EQUIPMENT_SCENE
+        if(gbs_scene_active() && backlight && !manual_sleep) { pace_motion(previous); continue; }
 #endif
         vTaskDelay(pdMS_TO_TICKS(10));
     }

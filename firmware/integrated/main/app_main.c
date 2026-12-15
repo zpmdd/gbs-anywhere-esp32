@@ -33,6 +33,8 @@
 #endif
 #ifdef HUB_TOUCHSCREEN
 #include "gbs_display.h"
+#endif
+#ifdef HUB_GRINDER
 #include "gbs_hub_client.h"
 #endif
 
@@ -183,5 +185,9 @@ void app_main(void)
     ESP_LOGI(TAG,"integrated internal_free=%lu largest=%lu psram_free=%lu",
         (unsigned long)resources.internal_free_bytes,(unsigned long)resources.internal_largest_block_bytes,
         (unsigned long)resources.psram_free_bytes);
+#elif defined(HUB_GRINDER)
+    // Run the same cached machine observer and opt-in steam policy without a panel.
+    esp_err_t observer_err=gbs_hub_start(NULL);
+    if(observer_err!=ESP_OK) ESP_LOGW(TAG,"Machine observer unavailable: %s",esp_err_to_name(observer_err));
 #endif
 }

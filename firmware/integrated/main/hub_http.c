@@ -41,9 +41,14 @@
 #ifdef HUB_GRINDER
 #include "hub_grinder.h"
 #include "hub_onboarding.h"
+#ifndef HUB_TOUCHSCREEN
+#include "gbs_hub_client.h"
+#endif
 #endif
 #ifdef HUB_TOUCHSCREEN
 #include "gbs_display.h"
+#endif
+#ifdef HUB_GRINDER
 #include "gbs_smart_steam.h"
 #endif
 #include "hub_security.h"
@@ -2528,6 +2533,50 @@ static esp_err_t grinder_state_handler(httpd_req_t *req)
     esp_err_t err=ready?hub_routes_send_json(req,body):hub_routes_send_service_unavailable(req,"snapshot busy");
     free(body); return err;
 }
+#ifndef HUB_TOUCHSCREEN
+// Expose the local display preferences on the authenticated headless surface.
+static esp_err_t grinder_follow_handler(httpd_req_t *req)
+{
+    if (require_authorized(req) != ESP_OK) return ESP_OK;
+    char body[96] = {0};
+    if (read_json_body(req, body, sizeof(body)) != ESP_OK)
+        return hub_routes_send_bad_request(req, "invalid follow preference");
+    cJSON *j = cJSON_ParseWithOpts(body, NULL, true);
+    bool enabled = false;
+    bool valid = json_bool_value(j, "enabled", &enabled);
+    cJSON_Delete(j);
+    if (!valid) return hub_routes_send_bad_request(req, "enabled boolean required");
+    if (!hub_grinder_set_follow(enabled))
+        return hub_routes_send_service_unavailable(req, "busy or preference not saved");
+    return hub_routes_send_json(req, enabled ? "{\"enabled\":true}" : "{\"enabled\":false}");
+}
+
+static esp_err_t scale_status_handler(httpd_req_t *req)
+{
+    if (require_authorized(req) != ESP_OK) return ESP_OK;
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    if (req->method == HTTP_POST) {
+        if (!gbs_hub_request_scale_refresh())
+            return hub_routes_send_service_unavailable(req, "refresh unavailable or already queued");
+        return hub_routes_send_json(req, "{\"queued\":true}");
+    }
+    gbs_ui_machine_t machine;
+    uint32_t completed;
+    gbs_ui_control_t result;
+    if (!gbs_hub_read(&machine, &completed, &result))
+        return hub_routes_send_service_unavailable(req, "scale snapshot unavailable");
+    bool fresh = machine.available && !machine.stale && !machine.scale_stale && machine.scale_connected_known;
+    char current[12] = "null", last[12] = "null", body[192];
+    if (fresh && machine.scale_connected && machine.scale_battery_known)
+        snprintf(current, sizeof(current), "%u", machine.scale_battery_percent);
+    if (machine.scale_battery_last_known)
+        snprintf(last, sizeof(last), "%u", machine.scale_battery_last_percent);
+    snprintf(body, sizeof(body), "{\"connected\":%s,\"batteryPercent\":%s,\"lastBatteryPercent\":%s}",
+        !fresh ? "null" : machine.scale_connected ? "true" : "false", current, last);
+    return hub_routes_send_json(req, body);
+}
+#endif
+
 static esp_err_t grinder_mode_handler(httpd_req_t *req)
 {
     if(require_authorized(req)!=ESP_OK) return ESP_OK;
@@ -2604,7 +2653,7 @@ static esp_err_t display_frame_handler(httpd_req_t *req)
 }
 #endif
 
-#ifdef HUB_TOUCHSCREEN
+#ifdef HUB_GRINDER
 static esp_err_t smart_steam_handler(httpd_req_t *req)
 {
     if(require_authorized(req)!=ESP_OK) return ESP_OK;
@@ -2625,7 +2674,7 @@ static esp_err_t smart_steam_handler(httpd_req_t *req)
 #endif
 
 static const hub_http_route_t HUB_HTTP_ROUTES[] = {
-#ifdef HUB_TOUCHSCREEN
+#ifdef HUB_GRINDER
     {"/controls/steam-policy", HTTP_GET, smart_steam_handler, false},
     {"/controls/steam-policy", HTTP_POST, smart_steam_handler, false},
 #endif
@@ -2635,6 +2684,11 @@ static const hub_http_route_t HUB_HTTP_ROUTES[] = {
 #endif
 #ifdef HUB_GRINDER
     {"/diagnostics/grinder", HTTP_GET, grinder_state_handler, false},
+#ifndef HUB_TOUCHSCREEN
+    {"/controls/grinder-follow", HTTP_POST, grinder_follow_handler, false},
+    {"/diagnostics/scale", HTTP_GET, scale_status_handler, false},
+    {"/diagnostics/scale/refresh", HTTP_POST, scale_status_handler, false},
+#endif
     {"/controls/grinder-mode", HTTP_POST, grinder_mode_handler, false},
     {"/controls/grinder-recipe", HTTP_POST, grinder_recipe_config_handler, false},
     {"/diagnostics/grinder/recipe-probe", HTTP_POST, grinder_recipe_probe_handler, false},

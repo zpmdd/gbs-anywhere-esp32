@@ -4,7 +4,7 @@ typedef int nvs_handle_t;
 #define ESP_ERR_NVS_NOT_FOUND 0x1102
 int64_t esp_timer_get_time(void);
 bool hub_command_idle_background_deferred(void);
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 #ifndef ESP_ERR_NOT_FINISHED
 #define ESP_ERR_NOT_FINISHED 0x10c
 #endif

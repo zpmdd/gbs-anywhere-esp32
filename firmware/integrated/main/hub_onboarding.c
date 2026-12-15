@@ -46,7 +46,7 @@ static const char *string(const cJSON *j, const char *name)
 
 esp_err_t hub_onboarding_steam_apply(const cJSON *j)
 {
-#ifndef HUB_TOUCHSCREEN
+#ifndef HUB_GRINDER
     (void)j; return ESP_ERR_NOT_SUPPORTED;
 #else
     const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(j, "enabled");
@@ -123,7 +123,7 @@ static cJSON *status(void)
     char buffer[1024];
     if (hub_features_json(buffer, sizeof(buffer))) add_json(out, "features", buffer);
     if (gbs_pair_client_json(buffer, sizeof(buffer))) add_json(out, "pairing", buffer);
-#ifdef HUB_TOUCHSCREEN
+#ifdef HUB_GRINDER
     if (gbs_smart_steam_json(buffer, sizeof(buffer))) add_json(out, "steam", buffer);
 #endif
     nvs_handle_t nvs;

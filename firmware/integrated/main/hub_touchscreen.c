@@ -6,7 +6,7 @@
 #include "hub_state.h"
 #include <stdio.h>
 #include <string.h>
-#ifdef HUB_MOSAICO
+#ifdef HUB_GRINDER
 #include "hub_grinder.h"
 #include "hub_brew_timer.h"
 

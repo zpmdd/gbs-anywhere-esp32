@@ -50,7 +50,7 @@ static struct {
 #ifdef HUB_AMOLED_216
 enum { VIEW_X=X, VIEW_Y=Y, SCALE=1 };
 #else
-enum { VIEW_X=150, VIEW_Y=212, SCALE=3 };
+enum { VIEW_X=120, VIEW_Y=43, SCALE=2 };
 #endif
 enum { VIEW_W=W/SCALE, VIEW_H=H/SCALE };
 
@@ -370,8 +370,8 @@ static void compose_view(void)
         const uint16_t *row=scene.pixels+j*SCALE*W;
         for(int i=0;i<VIEW_W;++i) {
             const uint16_t *a=row+i*SCALE;
-            uint16_t top=mix(a[0],a[2],16),bottom=mix(a[2*W],a[2*W+2],16);
-            dst[j*VIEW_W+i]=mix(mix(top,bottom,16),a[W+1],12);
+            uint16_t top=mix(a[0],a[1],16),bottom=mix(a[W],a[W+1],16);
+            dst[j*VIEW_W+i]=mix(top,bottom,16);
         }
     }
 #endif

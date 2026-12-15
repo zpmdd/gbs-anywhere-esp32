@@ -217,10 +217,10 @@ static void scene(unsigned n)
             bridge.flow_result_seconds=n==6?bridge.result_seconds:bridge.unconfirmed_seconds;
         }
     }
-    #ifdef HUB_AMOLED_216
     if(n!=0)machine.ble=(gbs_ui_ble_t){.valid=true,.configured=true,.connected=true,.control_ready=true,.observed_ms=10000};
     machine.scale_connected_known=machine.scale_connected=machine.scale_battery_known=true;
     machine.scale_battery_percent=78; machine.scale_observed_ms=10000;
+#ifdef HUB_AMOLED_216
     gbs_device_status_t device={.valid=true,.battery_present_known=true,.battery_present=true,
         .battery_percent_known=true,.battery_percent=84,.charging_known=true,.observed_ms=10000};
     gbs_ui_set_device(&device);
@@ -252,6 +252,14 @@ static void click(const char *text)
 {
 #ifdef HUB_AMOLED_216
     if(gbs_ui_page()==GBS_PAGE_HOME){char variable[8];snprintf(variable,sizeof(variable),"%ug",gbs_ui_variable_weight());const char *presets[]={"20g","30g","36g",variable};for(int i=0;i<4;++i)if(!strcmp(text,presets[i])){pointer_event(75+110*i,345,true);pointer_event(75+110*i,345,false);return;}}
+#else
+    if(gbs_ui_page()==GBS_PAGE_HOME) {
+        char variable[8];snprintf(variable,sizeof(variable),"%ug",gbs_ui_variable_weight());
+        const char *presets[]={"20g","30g","36g",variable};
+        for(int i=0;i<4;++i) if(!strcmp(text,presets[i])) {
+            pointer_event(35+56*i,205,true);pointer_event(35+56*i,205,false);return;
+        }
+    }
 #endif
     lv_obj_t *l = find_text(lv_scr_act(), text); assert(l);
     while (l && !lv_obj_has_flag(l, LV_OBJ_FLAG_CLICKABLE)) l = lv_obj_get_parent(l);
@@ -300,16 +308,16 @@ static void save_screen(const char *directory, const char *name);
 static void control_regressions(const char *directory)
 {
     gbs_ui_init(submit,NULL); scene(1);
-    click("35g"); unsigned submitted=requests;
+    click("36g"); unsigned submitted=requests;
     gbs_ui_tick(45000);
-    assert(!gbs_ui_keep_awake() && find_text(lv_scr_act(),"请检查设置"));
+    assert(!gbs_ui_keep_awake() && find_text(lv_scr_act(),"设定结果未确认"));
     assert(requests==submitted); // An expired confirmation never resends a command.
     if(directory) save_screen(directory,"home-control-timeout");
     pending=false;
     uint32_t expired=command_id;
     click("40g");
     gbs_ui_control_result(expired,GBS_UI_CONTROL_CONFIRMED);
-    assert(gbs_ui_keep_awake() && find_text(lv_scr_act(),"等待确认"));
+    assert(gbs_ui_keep_awake() && find_text(lv_scr_act(),"正在设定液重"));
     gbs_ui_control_result(command_id,GBS_UI_CONTROL_UNKNOWN); pending=false;
 
     gbs_ui_init(submit,NULL); scene(1); machine.stale=true;
@@ -335,9 +343,9 @@ static void control_regressions(const char *directory)
 
     gbs_ui_init(submit,NULL); scene(1); bridge.cloud=false;
     gbs_ui_set_bridge(&bridge);
-    lv_obj_t *status=find_text(lv_scr_act(),"云端异常"); assert(status);
-    lv_obj_t *dot=lv_obj_get_child(lv_obj_get_parent(status),4);
-    assert(lv_obj_get_style_bg_color(dot,0).full!=lv_color_hex(0x9fd2aa).full);
+    assert(find_text(lv_scr_act(),"联动连接中断") && find_text(lv_scr_act(),"云端暂不可用 · 等待恢复"));
+    lv_obj_t *cloud=lv_obj_get_child(lv_scr_act(),3);
+    assert(lv_obj_get_style_img_recolor(cloud,0).full==lv_color_hex(0xffc179).full);
     if(directory) save_screen(directory,"home-cloud-error");
     gbs_ui_init(submit,NULL); scene(1);
     machine.coffee=91.5; machine.steam=127; gbs_ui_set_machine(&machine);
@@ -554,8 +562,8 @@ static void pointer_regressions(void)
     puts("pointer: coalesced drag release does not click a row; subsequent tap and left-button filtering passed");
 }
 
-#ifndef HUB_AMOLED_216
-static void lcd_advance(unsigned ms)
+#ifdef HUB_EQUIPMENT_SCENE
+static void advance_camera(unsigned ms)
 {
     for(unsigned t=0;t<ms;t+=20) {
         lv_tick_inc(20);
@@ -565,35 +573,88 @@ static void lcd_advance(unsigned ms)
     paint();
 }
 
+/* Same synthetic cup and camera timestamps for all three native displays. */
+static void workflow_review(const char *directory)
+{
+    unsigned before=requests;
+    gbs_ui_init(submit,NULL);
+    scene(1);
+    machine.weight=machine.dose1=20;machine.coffee=92.8;machine.steam=127;
+    machine.smart_steam_available=true;
+    gbs_ui_set_machine(&machine);
+    advance_camera(3000); save_screen(directory,"1-ready");
+    bridge.job=bridge.recipe_enabled=bridge.recipe_current=true;
+    bridge.job_deadline_ms=190000;
+    strcpy(bridge.job_id,"synthetic-layout");strcpy(bridge.flow_job_id,bridge.job_id);
+    strcpy(bridge.recipe_job_id,bridge.job_id);strcpy(bridge.recipe_phase,"reading");
+    strcpy(bridge.phase,"waiting_for_coffee");
+    gbs_ui_set_bridge(&bridge);advance_camera(1760);save_screen(directory,"2-reading");
+    bridge.recipe_log_valid=true;bridge.recipe_grams=30;
+    strcpy(bridge.recipe_phase,"applying");gbs_ui_set_bridge(&bridge);
+    advance_camera(2560);save_screen(directory,"3-setting");
+    strcpy(bridge.recipe_phase,"applied");gbs_ui_set_bridge(&bridge);
+    machine.weight=machine.dose1=30;gbs_ui_set_machine(&machine);
+    advance_camera(5160);save_screen(directory,"4-waiting");
+    bridge.pending=true;bridge.answer_deadline_ms=140000;
+    bridge.flow_result_valid=true;
+    bridge.flow_result_grams=bridge.unconfirmed_grams=30.2;
+    bridge.flow_result_seconds=bridge.unconfirmed_seconds=27.7;
+    strcpy(bridge.phase,"sending");gbs_ui_set_bridge(&bridge);
+    advance_camera(1700);save_screen(directory,"5-sending");
+    bridge.job=bridge.pending=false;bridge.successes=1;
+    bridge.result_grams=30.2;bridge.result_seconds=27.7;
+    strcpy(bridge.phase,"ready");strcpy(bridge.outcome,"success");
+    bridge.adjustment_checking=true;
+    gbs_ui_set_bridge(&bridge);advance_camera(1420);save_screen(directory,"6-checking");
+    bridge.adjustment_checking=false;bridge.grind_um10=1334;bridge.recipe_um10=1350;
+    gbs_ui_set_bridge(&bridge);advance_camera(7620);
+    assert(find_text(lv_scr_act(),"已调粗 1.6 µm"));
+    save_screen(directory,"7-result");
+    gbs_ui_show(GBS_PAGE_SETTINGS);save_screen(directory,"8-settings");
+    gbs_ui_show(GBS_PAGE_SMART_STEAM);save_screen(directory,"9-steam");
+    assert(before==requests);
+}
+#endif
+
+#ifndef HUB_AMOLED_216
 static void lcd_workflow(const char *directory)
 {
     unsigned start=requests;
     gbs_ui_init(submit,NULL);
     scene(1);
-    lcd_advance(3000);
+    advance_camera(3000);
     assert(!gbs_scene_active());
+    assert(find_text(lv_scr_act(),"等待磨粉")&&find_text(lv_scr_act(),"目标液重"));
+    const char *workflow[]={"磨粉","配方","设定","结果","回传"};
+    for(int i=0;i<5;i++) assert(find_text(lv_scr_act(),workflow[i]));
     if(directory) save_screen(directory,"lcd-ready");
+    const gbs_ui_page_t pages[]={GBS_PAGE_LINK,GBS_PAGE_MACHINE,GBS_PAGE_CONNECTIONS,GBS_PAGE_SCALE,GBS_PAGE_CONNECTIONS,GBS_PAGE_SETTINGS};
+    for(int i=0;i<6;i++) {
+        tap(25+38*i,20);assert(gbs_ui_page()==pages[i]);gbs_ui_show(GBS_PAGE_HOME);
+    }
+    tap(55,250);assert(gbs_ui_page()==GBS_PAGE_COFFEE);gbs_ui_show(GBS_PAGE_HOME);
+    tap(173,250);assert(gbs_ui_page()==GBS_PAGE_STEAM);gbs_ui_show(GBS_PAGE_HOME);
     scene(2);
-    bridge.recipe_enabled=bridge.recipe_current=true;
+    bridge.recipe_enabled=bridge.recipe_current=true;bridge.recipe_grams=30;
     strcpy(bridge.recipe_phase,"reading");
-    gbs_ui_set_bridge(&bridge);lcd_advance(1700);
+    gbs_ui_set_bridge(&bridge);advance_camera(1700);
     if(directory) save_screen(directory,"lcd-reading");
-    strcpy(bridge.recipe_phase,"applying"); gbs_ui_set_bridge(&bridge);
-    lcd_advance(2700);
+    bridge.recipe_log_valid=true;strcpy(bridge.recipe_phase,"applying"); gbs_ui_set_bridge(&bridge);
+    advance_camera(2700);
     if(directory) save_screen(directory,"lcd-applying");
     strcpy(bridge.recipe_phase,"applied");gbs_ui_set_bridge(&bridge);
-    lcd_advance(4800);
+    advance_camera(4800);
     assert(gbs_scene_active() && find_text(lv_scr_act(),"等待本杯结果"));
     if(directory) save_screen(directory,"lcd-wait");
     scene(6);
-    bridge.adjustment_checking=true;gbs_ui_set_bridge(&bridge);lcd_advance(2200);
+    bridge.adjustment_checking=true;gbs_ui_set_bridge(&bridge);advance_camera(2200);
     assert(find_text(lv_scr_act(),"正在核对调磨"));
     if(directory) save_screen(directory,"lcd-return");
     bridge.adjustment_checking=false;bridge.grind_um10=1334;bridge.recipe_um10=1350;
-    gbs_ui_set_bridge(&bridge);lcd_advance(7100);
+    gbs_ui_set_bridge(&bridge);advance_camera(7100);
     assert(!gbs_scene_active() && find_text(lv_scr_act(),"已调粗 1.6 µm"));
     if(directory) save_screen(directory,"lcd-result");
-    tap(190,240);paint();
+    tap(190,90);paint();
     assert(gbs_ui_page()==GBS_PAGE_LINK && find_text(lv_scr_act(),"已调粗 1.6 µm"));
     if(directory) save_screen(directory,"lcd-receipt");
     gbs_ui_show(GBS_PAGE_HOME);
@@ -604,13 +665,16 @@ static void lcd_workflow(const char *directory)
     machine.smart_steam_available=true;gbs_ui_set_machine(&machine);
     gbs_ui_show(GBS_PAGE_SMART_STEAM);paint();
     if(directory) save_screen(directory,"lcd-options");
-    tap(76,74);paint();
-    machine.scale_battery_last_known=true; machine.scale_battery_last_percent=43;
+    tap(76,74);paint();assert(machine.smart_steam.enabled);
+    gbs_ui_show(GBS_PAGE_DISPLAY);tap(90,109);paint();
+    assert(!find_text(lv_scr_act(),"自动调暗 / 熄屏"));
+    tap(90,109);assert(find_text(lv_scr_act(),"自动调暗 / 熄屏"));
+    machine.scale_connected=false;machine.scale_battery_last_known=true; machine.scale_battery_last_percent=43;
     gbs_ui_set_machine(&machine);gbs_ui_show(GBS_PAGE_SCALE);paint();
     assert(find_text(lv_scr_act(),"43%"));
     if(directory) save_screen(directory,"lcd-scale");
     gbs_ui_show(GBS_PAGE_HOME);gbs_ui_set_variable_weight(38);paint();
-    assert(find_text(lv_scr_act(),"38g") && requests==start);
+    assert(find_text(lv_scr_act(),"38") && requests==start);
     puts("LCD: camera, acknowledgement, adjustment, standby settings and retained scale reading passed");
 }
 #endif
@@ -620,10 +684,10 @@ static void legacy_self_test(const char *directory)
     assert(gbs_ui_dim_enabled());
     scene(1);
     gbs_ui_show(GBS_PAGE_HOME); paint();
-    assert(find_text(lv_scr_act(), "2") && find_text(lv_scr_act(), "当前 128°") && find_text(lv_scr_act(), "目标 128°"));
+    assert(find_text(lv_scr_act(), "2") && find_text(lv_scr_act(), "128° / 128°"));
     if (directory) save_screen(directory, "home-steam-level");
     machine.steam_target = 131; machine.steam = 126; gbs_ui_set_machine(&machine); paint();
-    assert(find_text(lv_scr_act(), "3") && find_text(lv_scr_act(), "当前 126°") && find_text(lv_scr_act(), "目标 131°"));
+    assert(find_text(lv_scr_act(), "3") && find_text(lv_scr_act(), "126° / 131°"));
     bridge.invalid_coffee = bridge.job = true; gbs_ui_set_bridge(&bridge); gbs_ui_show(GBS_PAGE_LINK); paint();
     assert(find_text(lv_scr_act(), "萃取记录异常") && find_text(lv_scr_act(), "本杯未回传"));
     if (directory) save_screen(directory, "link-invalid-coffee");
@@ -632,13 +696,13 @@ static void legacy_self_test(const char *directory)
     scene(2); assert(gbs_ui_page()==GBS_PAGE_SETTINGS); // Background jobs never navigate.
     gbs_ui_show(GBS_PAGE_HOME);
     for (unsigned i=0; i<8; ++i) {
-        tap(120,244); assert(gbs_ui_page()==GBS_PAGE_LINK);
+        tap(120,100); assert(gbs_ui_page()==GBS_PAGE_LINK);
         tap(22,22); assert(gbs_ui_page()==GBS_PAGE_HOME);
     }
-    click("35g"); click("40g"); assert(requests==1 && requested==35);
+    click("36g"); click("40g"); assert(requests==1 && requested==36);
     assert(machine.weight==30); // Accepted commands cannot fill a new selected preset.
     gbs_ui_control_result(command_id,GBS_UI_CONTROL_UNKNOWN); pending=false;
-    scene(5); assert(find_text(lv_scr_act(),"请检查设置"));
+    scene(5); assert(find_text(lv_scr_act(),"设定结果未确认"));
     gbs_ui_show(GBS_PAGE_WEIGHT); tap(193,204);
     machine.weight=machine.dose1=40; ++machine.revision; gbs_ui_set_machine(&machine);
     assert(find_text(lv_scr_act(),"设置已变化，请返回"));
@@ -646,7 +710,7 @@ static void legacy_self_test(const char *directory)
     click("继续编辑"); assert(gbs_ui_page()==GBS_PAGE_WEIGHT);
     tap(22,22); click("放弃修改");
     gbs_ui_show(GBS_PAGE_HOME); scene(0);
-    lv_obj_t *preset=find_text(lv_scr_act(),"20g"); assert(preset);
+    lv_obj_t *preset=find_text(lv_scr_act(),"20"); assert(preset);
     assert(lv_obj_has_state(lv_obj_get_parent(lv_obj_get_parent(preset)),LV_STATE_DISABLED));
     for (unsigned p=0; p<GBS_PAGE_COUNT; ++p) {
         gbs_ui_show((gbs_ui_page_t)p); paint();
@@ -2003,7 +2067,8 @@ int main(int argc,char **argv)
 {
     bool review=argc>2&&!strcmp(argv[1],"--review");
     bool approved=argc>2&&!strcmp(argv[1],"--approved-review");
-    bool test=review||approved||(argc>1 && !strcmp(argv[1],"--self-test"));
+    bool workflow=argc>2&&!strcmp(argv[1],"--workflow-review");
+    bool test=workflow||review||approved||(argc>1 && !strcmp(argv[1],"--self-test"));
     self_testing=test;
     SDL_SetMainReady(); assert(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0);
     SDL_Window *window=SDL_CreateWindow("GbS Touch - SYNTHETIC DATA - 0: unavailable, 1-8: scenarios",SDL_WINDOWPOS_CENTERED,
@@ -2018,6 +2083,9 @@ int main(int argc,char **argv)
     gbs_ui_init(submit,NULL); scene(1);
     gbs_ui_set_reader(read_data); gbs_ui_set_schedule_submit(submit_schedule);
     if(test) {
+#ifdef HUB_EQUIPMENT_SCENE
+        if(workflow) {workflow_review(argv[2]);SDL_Quit();return 0;}
+#endif
 #ifdef HUB_AMOLED_216
         if(approved) approved_review(argv[2]); else if(review) visual_review(argv[2]); else if(WIDTH==480) amoled_self_test(argc>2?argv[2]:NULL); else legacy_self_test(NULL);
 #else

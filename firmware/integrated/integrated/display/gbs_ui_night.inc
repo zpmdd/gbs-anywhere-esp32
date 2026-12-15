@@ -1,4 +1,4 @@
-/* Mosaico-only layout. The shared AMOLED code still supplies every status,
+/* Native 480 x 480 layout. The shared AMOLED code still supplies every status,
  * action, freshness decision, flow node and selected or pending preset. */
 static lv_obj_t *spacing_line;
 

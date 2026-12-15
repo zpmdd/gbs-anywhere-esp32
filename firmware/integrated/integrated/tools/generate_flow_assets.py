@@ -201,9 +201,35 @@ def generate_spacing_fonts(out, assets):
             path.write_text('/* Noto Sans SC Variable, 650, SIL OFL 1.1. */\n' + text)
 
 
+def generate_lcd_glyphs(out, assets):
+    """Extend the original LCD fonts without changing existing glyph metrics."""
+    sources = ''.join((out / name).read_text() for name in (
+        'gbs_ui.c', 'gbs_ui_amoled.inc', 'gbs_ui_night.inc', 'gbs_ui_compact.inc'))
+    used = {ch for ch in ''.join(re.findall(r'"([^"\n]*)"', sources)) if ord(ch) > 127}
+    for size in (10, 12, 14):
+        name = f'gbs_font_{size}' + ('_bold' if size != 10 else '')
+        base = (out / 'fonts' / (name + '.c')).read_text()
+        existing = {chr(int(u, 16)) for u in re.findall(r'U\+([0-9A-Fa-f]+)', base)}
+        symbols = ''.join(sorted(used - existing))
+        if not symbols:
+            symbols = '粉'
+        font = 'NotoSansCJKsc-Regular.otf' if size == 10 else 'NotoSansCJKsc-Bold.otf'
+        output = out / 'fonts' / f'gbs_lcd_{size}.c'
+        subprocess.run(['npx', '--yes', 'lv_font_conv@1.5.3', '--font', str(assets / font),
+                        '--symbols', symbols, '--size', str(size), '--bpp', '4', '--format',
+                        'lvgl', '--no-compress', '--lv-include', 'lvgl.h', '--lv-fallback',
+                        name, '-o', str(output)], check=True)
+        text = re.sub(r'^ \* Opts:.*\n', '', output.read_text(), flags=re.M)
+        for field in ('line_height', 'base_line'):
+            pattern = rf'\.{field} = [0-9]+'
+            text = re.sub(pattern, re.search(pattern, base)[0], text)
+        output.write_text('/* Noto Sans CJK SC, SIL OFL 1.1. */\n' + text.rstrip() + '\n')
+
+
 def generate_fonts(out, assets, semibold_only=False, cjk_only=False):
     if not semibold_only:
         generate_spacing_fonts(out, assets)
+        generate_lcd_glyphs(out, assets)
     directory = out / 'fonts'
     ui_sources = ''.join((out / filename).read_text() for filename in
                          ('gbs_ui.c', 'gbs_ui_amoled.inc', 'gbs_ui_amoled_details.inc'))

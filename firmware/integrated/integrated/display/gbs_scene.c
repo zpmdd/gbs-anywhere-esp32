@@ -19,16 +19,17 @@ enum { X=240, Y=72, W=240, H=192,
  * from the last rendered pose, including an interrupted zoom or a partial pan. */
 typedef struct {
     float x,y,h,gx,gy,gh;
-    float reading,base,dial;
+    float reading,dial;
 } pose_t;
-static const pose_t wide={249,106,138,402,81,162,0,0,0},
-    paddle={159,19,345,700,-4,378,0,0,0},
-    whole={259,76,181,540,50,210,0,0,0},
-    focus={172,142,93,324,84,169,1,0,0},
-    pair={245,119,126,403,100,145,0,0,0},
-    idle={267,79,174,470,146,90,0,1,0},
-    gauge={164,143,91,331.5f,106,137,0,0,1};
-typedef enum { INTRO, OVERVIEW, READING, SYNCING, WAITING, TRANSFER, DIAL } shot_t;
+static const pose_t wide={249,106,138,402,81,162,0,0},
+    paddle={159,19,345,700,-4,378,0,0},
+    whole={259,76,181,540,50,210,0,0},
+    focus={172,142,93,324,84,169,1,0},
+    pair={245,119,126,403,100,145,0,0},
+    /* Center the front paddle and group head in the artwork window. */
+    brew_head={96,18,404,620,50,210,0,0},
+    gauge={164,143,91,331.5f,106,137,0,1};
+typedef enum { INTRO, OVERVIEW, READING, SYNCING, WAITING, PULLBACK, TRANSFER, DIAL } shot_t;
 static struct {
     lv_obj_t *view;
     lv_img_dsc_t image;
@@ -39,7 +40,6 @@ static struct {
     uint32_t since,next,confirmed_at,ring_start,hidden_at;
     int delta_um10;
     bool active,opened,segment_start,new_segment,apply_seen,slow;
-    int first_row;
 } scene;
 
 static inline uint16_t mix(uint16_t a,uint16_t b,unsigned alpha)
@@ -99,7 +99,6 @@ static void shadow(int x,int y,int width,int radius,unsigned opacity)
     int x0=limit(x-width-X,W),x1=limit(x+width-X,W);
     int xscale=1048576/(width*width),yscale=1048576/(radius*radius);
     int y0=limit(y-radius-Y,H);
-    if(y0<scene.first_row) y0=scene.first_row;
     for(int j=y0;j<limit(y+radius+1-Y,H);++j) {
         uint16_t *row=scene.pixels+j*W;
         int dy=j+Y-y, level=1048576-dy*dy*yscale;
@@ -118,7 +117,6 @@ static void cutout(float x,float y,float h,bool grinder,unsigned opacity)
     float w=grinder ? h*(187.f/480.f) : h;
     int x0=limit((int)x-X,W),x1=limit((int)(x+w+1)-X,W);
     int y0=limit((int)y-Y,H),y1=limit((int)(y+h+1)-Y,H);
-    if(y0<scene.first_row)y0=scene.first_row;
     if(x0>=x1 || y0>=y1) return;
     bool large=h>206;
     int sw=grinder?(large?146:66):(large?344:160);
@@ -170,7 +168,7 @@ static pose_t move(pose_t a,pose_t b,float t) {
     float q=glide(t);
     return (pose_t){a.x+(b.x-a.x)*q,a.y+(b.y-a.y)*q,a.h+(b.h-a.h)*q,
                     a.gx+(b.gx-a.gx)*q,a.gy+(b.gy-a.gy)*q,a.gh+(b.gh-a.gh)*q,
-                    a.reading+(b.reading-a.reading)*q,a.base+(b.base-a.base)*q,a.dial+(b.dial-a.dial)*q};
+                    a.reading+(b.reading-a.reading)*q,a.dial+(b.dial-a.dial)*q};
 }
 
 static void ink(int x,int y,uint32_t col,float a) {
@@ -319,7 +317,7 @@ static void dial(float time,float a,bool locked,float elapsed,int delta) {
 
 static void draw(pose_t p)
 {
-    /* The close-up at boot is intentionally cropped. In a pan the outer
+    /* The close-ups at boot and while waiting are intentionally cropped. In a pan the outer
      * machine fades as it moves beyond the edge of the artwork. */
     unsigned left=(unsigned)(32*(1-smooth((p.reading+p.dial)*1.8f))+.5f);
     unsigned right=(unsigned)(32*smooth((452.f-p.gx)/45.f)+.5f);
@@ -335,7 +333,7 @@ static void enter(shot_t shot,uint32_t now)
     scene.since=scene.next=now;
     scene.active=scene.new_segment=true;
     scene.slow=false;
-    if(shot==READING||shot==WAITING) scene.ring_start=now;
+    if(shot==READING) scene.ring_start=now;
     scene.apply_seen=false;
 }
 
@@ -397,6 +395,9 @@ static void advance(uint32_t now)
             enter(WAITING,now);
         }
         break;
+    case SCENE_SENDING:
+        if(scene.shot!=PULLBACK) enter(PULLBACK,now);
+        break;
     case SCENE_CHECKING:
     case SCENE_CONFIRMED:
     case SCENE_UNKNOWN:
@@ -455,8 +456,14 @@ bool gbs_scene_step(uint32_t now)
         if(scene.shot==SYNCING && ms>=4100) scene.active=false;
         break;
     case WAITING:
-        p=move(scene.start,idle,t/1.64f);
-        slow=ms>=1700;
+        /* Hold the last pose without redrawing. Only a real stage change
+         * can move the camera again. The job clock remains independent. */
+        p=move(scene.start,brew_head,t/3.20f);
+        if(ms>=3200) scene.active=false;
+        break;
+    case PULLBACK:
+        p=move(scene.start,whole,t/1.42f);
+        if(ms>=1420) scene.active=false;
         break;
     case DIAL:
         p=move(scene.start,gauge,t/1.54f);
@@ -475,14 +482,9 @@ bool gbs_scene_step(uint32_t now)
         break;
     }
 
-    /* After settling, only the base light changes. Repaint its 52 rows
-     * behind the machine, avoiding a full artwork transfer on every breath. */
-    scene.first_row=(scene.shot==WAITING && scene.slow && slow)?H-52:0;
-    size_t offset=(size_t)scene.first_row*W;
-    memcpy(scene.pixels+offset,scene.light+offset,(W*H-offset)*sizeof(uint16_t));
+    memcpy(scene.pixels,scene.light,W*H*sizeof(uint16_t));
     float phase=(now-scene.ring_start)*.001f;
     read_grinder(phase,p.reading);
-    plinth(354,236,102,14,(phase-1.10f)/4.5f,p.base,COLD);
     dial(t,p.dial,locked,elapsed,scene.delta_um10);
     draw(p);
     if(scene.shot==SYNCING || scene.shot==TRANSFER)
@@ -493,7 +495,7 @@ bool gbs_scene_step(uint32_t now)
     scene.slow=slow;
     unsigned fps=slow?10:30;
     scene.next=scene.since+((ms*fps/1000+1)*1000+fps-1)/fps;
-    lv_area_t area={X,Y+scene.first_row,X+W-1,Y+H-1};
+    lv_area_t area={X,Y,X+W-1,Y+H-1};
     lv_obj_invalidate_area(scene.view,&area);
     return true;
 }

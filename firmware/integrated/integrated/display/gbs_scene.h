@@ -3,7 +3,7 @@
 
 /* The display task owns this scene. No callbacks into the controller. */
 typedef enum {
-    SCENE_WIDE, SCENE_GRIND, SCENE_APPLY, SCENE_WAIT,
+    SCENE_WIDE, SCENE_GRIND, SCENE_APPLY, SCENE_WAIT, SCENE_SENDING,
     SCENE_CHECKING, SCENE_CONFIRMED, SCENE_UNKNOWN
 } gbs_scene_t;
 void gbs_scene_open(lv_obj_t *screen);

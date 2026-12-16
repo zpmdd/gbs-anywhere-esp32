@@ -1759,7 +1759,13 @@ static void approved_frame(const char *directory,const char *name,int64_t now)
     gbs_ui_set_device(&device);
     gbs_ui_tick(now);
 #ifdef HUB_MOSAICO
-    gbs_scene_step(lv_tick_get()+5000);
+    // Advance the actual LVGL clock across stage boundaries. A single
+    // future timestamp can leave the following snapshot in the old shot.
+    for(int i=0;i<90 && gbs_scene_active();i++) {
+        lv_tick_inc(100);
+        gbs_scene_step(lv_tick_get());
+    }
+    if(!strcmp(name,"04-wait-result")) assert(!gbs_scene_active());
 #endif
     paint(); visible_labels(lv_scr_act());
     unsigned index=0;
@@ -1804,9 +1810,17 @@ static void trajectory_test(void)
     approved_recipe("applied");
     assert(find_text(lv_scr_act(),"等待本杯结果")); // Text is never held for the camera.
     assert(run_motion(5200)>125 && gbs_scene_active());
-    unsigned breaths=run_motion(1000);
-    assert(breaths>=9 && breaths<=11);
+    uint32_t midway=pixels[171*WIDTH+353];
+    assert(run_motion(1500)>20 && !gbs_scene_active());
     previous=pixels[171*WIDTH+353];
+    assert(previous!=midway);
+    unsigned resting=flush_count;
+    assert(run_motion(3000)==0 && flush_count==resting);
+    gbs_ui_tick(27000); paint();
+    assert(find_text(lv_scr_act(),"02:43") && pixels[171*WIDTH+353]==previous);
+    tap(420,48); tap(48,48); paint();
+    assert(gbs_ui_page()==GBS_PAGE_HOME && !gbs_scene_active());
+    assert(pixels[171*WIDTH+353]==previous);
 
     // A direct receipt with no intervening "sending" is the usual fast path.
     bridge.job=bridge.pending=bridge.recipe_current=false; bridge.job_id[0]=0;
@@ -1849,9 +1863,15 @@ static void trajectory_test(void)
     assert(gbs_scene_step(lv_tick_get())); paint();
     assert(pixels[171*WIDTH+353]==previous);
     assert(run_motion(1600)>40 && !gbs_scene_active());
+    gbs_scene_select(SCENE_WAIT,0);
+    assert(run_motion(3300)>90 && !gbs_scene_active());
+    previous=pixels[171*WIDTH+353];
     approved_result();
-    assert(gbs_scene_active());
+    assert(gbs_scene_active() && gbs_scene_step(lv_tick_get()));
+    paint();
+    assert(pixels[171*WIDTH+353]==previous);
     run_motion(710);
+    assert(pixels[171*WIDTH+353]!=previous);
     previous=pixels[171*WIDTH+353];
     tap(420,48);
     assert(gbs_ui_page()==GBS_PAGE_SETTINGS && !gbs_scene_active());
@@ -1862,7 +1882,7 @@ static void trajectory_test(void)
     assert(gbs_ui_page()==GBS_PAGE_HOME && gbs_scene_active());
     assert(pixels[171*WIDTH+353]==previous);
     assert(requests==controls && data_requests==reads);
-    puts("Mosaico motion: paced transfer, breathing, direct ack, dial, interruption and navigation passed");
+    puts("Mosaico motion: wait close-up, hold, pullback, direct ack, dial, interruption and navigation passed");
 }
 #endif
 
@@ -1900,7 +1920,7 @@ static void approved_review(const char *directory)
     gbs_ui_show(GBS_PAGE_HOME);
     bridge.grind_um10=1641; bridge.recipe_um10=1316;
     bridge.result_seconds=bridge.flow_result_seconds=19.43;
-    gbs_ui_set_bridge(&bridge); gbs_scene_step(lv_tick_get()+5000); paint(); visible_labels(lv_scr_act());
+    gbs_ui_set_bridge(&bridge); run_motion(5000); visible_labels(lv_scr_act());
     assert(find_text(lv_scr_act(),"已调细 32.5 µm"));
     save_screen(directory,"adjustment-finer");
     bridge.recipe_um10=bridge.grind_um10;

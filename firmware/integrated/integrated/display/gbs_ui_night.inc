@@ -154,7 +154,7 @@ static void night_glance(gbs_ui_stage_t stage,const char *title,const char *subt
 
     gbs_scene_t scene=SCENE_WIDE;
     if(received) scene=confirmed?SCENE_CONFIRMED:ui.bridge.adjustment_checking?SCENE_CHECKING:SCENE_UNKNOWN;
-    else if(stage==GBS_UI_SENDING) scene=SCENE_WAIT;
+    else if(stage==GBS_UI_SENDING) scene=SCENE_SENDING;
     else if(stage==GBS_UI_WAIT && !manual && !closing) {
         const char *phase=ui.bridge.recipe_phase;
         if(recipe_active && (!strcmp(phase,"waiting") || !strcmp(phase,"reading"))) scene=SCENE_GRIND;

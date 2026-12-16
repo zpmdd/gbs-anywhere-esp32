@@ -7,7 +7,13 @@ octal PSRAM. Confirm the board marking before installation. The 2.16-inch
 square image and the ESP32-S31 Mosaico image are incompatible with this panel.
 Hardware acceptance is pending.
 
-![Waiting, machine set and spacing confirmed in the simulator](images/amoled175-workflow.png)
+| Ready | Live flow |
+| :---: | :---: |
+| ![Round home](images/amoled175-home.png) | ![Round shot dial](images/amoled175-shot.png) |
+
+The [Mini R display](LIVE_SHOTS.md) keeps the gauge and axes inside the circular panel. The workflow below shows target application and a confirmed receipt. All examples use synthetic data.
+
+![Ready, target application and confirmed spacing](images/amoled175-workflow.png)
 
 ## Build
 

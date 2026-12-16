@@ -22,12 +22,19 @@ or provisions a board. The output directories below are under `firmware/integrat
 | ESP-Mosaico S31 | [`manes/s31`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) | `mosaico` | `build-integrated-mosaico` |
 | [LCD 4B](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md) | [`main`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) | `lcd4b` | `build-integrated-lcd4b` |
 
-The S3 branches share the same workflow. The round profile lives on its own branch. The S31 branch retains its
+The S3 branches share the same workflow. Each S3 device branch selects its default build from the shared S3 source. The S31 branch retains its
 own SDK, board support and reference firmware. A plain root `idf.py build`
 selects the separate lightweight companion. Choose the integrated headless
 profile for the full coffee-machine workflow. See [Integrated setup](INTEGRATED.md)
 and [AMOLED setup](AMOLED216.md). Use only the matching board image and existing
 partition layout. Keep a single active grinder client.
+
+## Mini R live display
+
+Five panels show the [shot dial and subscription state](LIVE_SHOTS.md). The
+headless build records the same machine events. See [native layouts](GALLERY.md)
+and [firmware versions](PROGRESS.md#usb-firmware-set). This feature is
+separate from the lightweight root app and the external-Hub preview.
 
 ## Cup workflow
 
@@ -59,6 +66,7 @@ Use existing LAN authentication. Keep credentials and device data private.
 
 | Method and path | Purpose |
 | --- | --- |
+| `GET /diagnostics/ble/shots?after=0` | Subscription state and paged machine events on all integrated builds, including S31. |
 | `GET /diagnostics/grinder` | Read the receipt and its matching adjustment. Check the state before interpreting the numbers. |
 | `GET /controls/steam-policy` and `POST /controls/steam-policy` | Read and configure the local smart steam policy. |
 | `POST /controls/grinder-follow` | Headless only. Save an `enabled` boolean when idle. |
@@ -74,7 +82,7 @@ The reference S31 build derives the same direction from the two readings.
 
 Use `sh tools/check-integrated.sh` from `firmware/integrated/` after the
 initial build. The S3 source tree also provides a simulator option
-`--workflow-review <existing-directory>` for matching synthetic cup frames
-on each display profile. Build and simulated checks leave device acceptance
+`--shot-review <existing-directory>` for [synthetic flow frames](images/README.md).
+The animated layouts also support `--workflow-review <existing-directory>`. Build and simulated checks leave device acceptance
 open. Verify actual sleep, reconnection, timing, touch, spacing and OTA on
 the exact board and build before relying on them.

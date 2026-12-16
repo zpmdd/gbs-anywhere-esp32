@@ -51,7 +51,7 @@ memory layouts need separate work. S3 and S31 firmware images are not interchang
 The family distinction comes from the
 [upstream setup documentation](https://github.com/Skamba/gbs-anywhere#readme).
 Upstream model support is not transferred as field acceptance of this C port.
-Existing pairing is imported; this is not an on-device new-pairing wizard.
+The integrated [USB wizard](WEB_INSTALLER.md) supports pairing. The lightweight root companion imports an existing identity.
 
 ## Espresso machines and scales
 
@@ -78,6 +78,8 @@ grinder switches, direct pairing, time-only feedback and steam windows.
 
 | Feature | Lightweight | Integrated LCD | S3 AMOLED | ESP-Mosaico | Integrated headless |
 | --- | --- | --- | --- | --- | --- |
+| [Mini R notification stream](LIVE_SHOTS.md) | No | Yes | Yes | Yes | LAN API |
+| Flow, time, grams and target guides | No | 240 × 280 | 480 × 480 | 480 × 480 | No display |
 | Generic WiFi feedback | Yes | Yes | Yes | Yes | Yes |
 | Persistent task journal / startup baseline | Yes | Yes | Yes | Yes | Yes |
 | Browser status in 8 languages | Yes | Not this UI | Not this UI | Not this UI | Not this UI |
@@ -99,6 +101,8 @@ preview is a separate root application and is intentionally not grouped with
 integrated LCD support; see its [scope](TOUCHSCREEN.md).
 
 ## Field evidence and open checks
+
+- [Mini R notifications](MOSAICO.md#mini-r-shot-observation) supplied live mass and time on S31. The observer uses the machine connection. It never pairs to the scale. Tare and short-rinse filtering passed offline replay. See the [current builds](PROGRESS.md#usb-firmware-set) for what still needs physical checks.
 
 - LCD recipe following: [one cup in each direction](RECIPE_FOLLOW_ACCEPTANCE.md)
   on `c88791b2`; the reverse cup's physical adjustment was not separately confirmed.

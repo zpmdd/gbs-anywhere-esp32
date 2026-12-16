@@ -2,7 +2,7 @@
 
 [Download the local installer ZIP](https://github.com/zpmdd/gbs-anywhere-esp32/archive/refs/heads/manes/web-installer.zip) · [Installer source](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/web-installer) · [Pinned firmware commits](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/web-installer/installer/boards.json)
 
-Use a **desktop Chrome or Edge** browser and one USB data cable. The step-by-step wizard is in Simplified Chinese. The same six experimental integrated builds are available on the hosted site and in the public local package. Only the hosted service requires its operator's access code. Devices have no activation limit.
+Use a **desktop Chrome or Edge** browser and one USB data cable. The step-by-step wizard is in Simplified Chinese. The ZIP bundles [six pinned experimental builds](PROGRESS.md#usb-firmware-set). A hosted copy can be on a different revision. Compare the version before installing. Only the hosted service requires its operator's access code. Devices have no activation limit.
 
 ## Open the installer
 
@@ -15,6 +15,10 @@ Use a **desktop Chrome or Edge** browser and one USB data cable. The step-by-ste
 | macOS or Linux | `python3 installer/serve.py` |
 
 Open [the local page](http://127.0.0.1:8765/) on that computer. Keep the terminal running and press Ctrl+C when done. If the port is busy, append `--port 8766` and use the new printed address. Opening the HTML file directly will not work. The server checks the package on startup and only listens on loopback. Firmware and the serial library are bundled, so flashing can run offline. Device sign-in and Cloud coffee functions still require internet access.
+
+## Verify the running firmware
+
+After a normal reboot, reconnect and compare the detected model and eight-character version with the [package table](PROGRESS.md#usb-firmware-set). The version is an ELF digest prefix. It differs from the Git revision. For a first brew, follow the [Mini R checklist](LIVE_SHOTS.md). Keep the scale paired to the machine.
 
 ## Select the exact hardware
 

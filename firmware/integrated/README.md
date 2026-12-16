@@ -1,5 +1,7 @@
 # Integrated ESP32 application
 
+[Screens](../../docs/GALLERY.md) · [Mini R notifications](../../docs/LIVE_SHOTS.md) · [USB versions](../../docs/PROGRESS.md#usb-firmware-set) · [Board selection](../../docs/DEVICE_PROFILES.md)
+
 This directory is a self-contained ESP-IDF application combining the LamaBuddy
 Hub, Generic WiFi grinder worker and optional native touchscreen. It builds
 from this public checkout without another Hub repository or a second ESP.

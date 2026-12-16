@@ -67,6 +67,7 @@ jobs:
             sh tools/build-integrated.sh amoled175 &&
             sh tools/build-integrated.sh touchscreen &&
             sh tools/build-integrated.sh headless &&
+            grep -qx CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y build-integrated-headless/sdkconfig &&
             sh tools/build-integrated.sh amoled216
 
   mosaico-test-and-build:

@@ -14,10 +14,13 @@ git switch --track origin/manes/amoled-216
 This profile targets the Waveshare ESP32-S3-Touch-AMOLED-2.16. It shares the
 integrated Hub, grinder workflow, command admission and data collections with
 the existing LCD and headless profiles. It does not identify a portafilter or
-replace the grinder's recipe selection. Installation and on-device debugging
-have been authorized for the current board. This remains experimental:
-exact-build evidence and outstanding checks are tracked in the private field
-report; partial hardware results do not establish complete acceptance.
+replace the grinder's recipe selection. The December update adds Bluetooth subscription status and a full-screen
+[Mini R flow dial](LIVE_SHOTS.md). This UI passed the square simulator and
+firmware build. Live telemetry still needs a normal cup on this S3 board.
+
+| Ready | Brewing | Grinder receipt |
+| :---: | :---: | :---: |
+| ![Ready](images/amoled-home.png) | ![Live mass plot](images/amoled-shot.png) | ![Grinder receipt](images/amoled-result.png) |
 
 For the ESP-Mosaico ESP32-S31 board, use [MOSAICO.md](MOSAICO.md). It shares
 the UI and workflow, but uses different board peripherals, 16 MB PSRAM,

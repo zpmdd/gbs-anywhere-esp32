@@ -1,5 +1,12 @@
 # Changelog
 
+## Mini R live shots and six refreshed USB images · 2026-12-16
+
+- Read time and live mass from the machine's Bluetooth notifications. Leave the scale paired to the machine and keep the Cloud receipt path independent.
+- Show subscription problems in the home heading. Put flow, elapsed time, weight and target guides on each of the five screens. Expose the same event stream on integrated headless.
+- Ignore pre-tare readings and delay unconfirmed manual starts to filter short rinses. A repeat cup on the corrected firmware remains open.
+- Rebuild all six installer profiles and verify the native USB console on headless. Update the [three-language overview](README.md), [gallery](docs/GALLERY.md), [shot guide](docs/LIVE_SHOTS.md) and [version table](docs/PROGRESS.md#usb-firmware-set).
+
 ## Web Serial installation for six boards - 2026-12-16
 
 - [Install from USB](docs/WEB_INSTALLER.md) using the hosted service or a ZIP

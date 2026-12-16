@@ -1,5 +1,7 @@
 # Experimental 2.16-inch AMOLED profile
 
+Use [USB setup](WEB_INSTALLER.md) and select **Waveshare 2.16** for this square S3 panel. ESP-Mosaico and the round 1.75 use different firmware.
+
 [Project overview](../README.md) · [Compatibility](COMPATIBILITY.md)
 
 **Source**  [Waveshare 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)

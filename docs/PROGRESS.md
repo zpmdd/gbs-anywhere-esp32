@@ -10,6 +10,31 @@ cup acceptance are separate checks for these exact binaries. All variants
 remain experimental. The results below distinguish local checks, named field
 builds and the remaining hardware gates.
 
+## USB firmware set
+
+[Download the ZIP](https://github.com/zpmdd/gbs-anywhere-esp32/archive/refs/heads/manes/web-installer.zip) · [Setup](WEB_INSTALLER.md) · [Package manifest](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/web-installer/installer/release.json)
+
+Package `502f6ac34acb` · 2026-12-16. Compare the running USB version with the **ELF** column. The source commit is the isolated build input. Documentation and changes to other profiles may follow it.
+
+| Profile | Source | ELF |
+| --- | --- | --- |
+| `headless` | [`0ed0f34`](https://github.com/zpmdd/gbs-anywhere-esp32/commit/0ed0f34d55a518aa91ebab3790cf0ae961d47331) | `82d44673` |
+| `touchscreen` | [`6f927c0`](https://github.com/zpmdd/gbs-anywhere-esp32/commit/6f927c00ac52b83adb5d85eca42f045e0390d8ca) | `74910a94` |
+| `amoled175` | [`9f1bc2b`](https://github.com/zpmdd/gbs-anywhere-esp32/commit/9f1bc2b7b39676c1cc05dcf26dc4a9ad984ff6b4) | `4b194a20` |
+| `amoled216` | [`2981913`](https://github.com/zpmdd/gbs-anywhere-esp32/commit/29819134b0f49b285c34fede0d1b71868c4213af) | `0c74b6eb` |
+| `mosaico` | [`45e219e`](https://github.com/zpmdd/gbs-anywhere-esp32/commit/45e219e593e92edd116650e9d6c9233fb8cdbc70) | `20cd79dd` |
+| `lcd4b` | [`6875bbf`](https://github.com/zpmdd/gbs-anywhere-esp32/commit/6875bbf67691065355d464b40c5ee412b810b5a8) | `f5efff97` |
+
+All six images passed local builds, model and partition checks. Native simulator checks cover all five layouts. The USB tests used a memory-backed serial device. No physical installation or real cup is claimed for these exact public binaries. Hosted copies can differ.
+
+## Live shots on Mini R
+
+- **Observed on S31.** Earlier builds received live time and grams. Build `d15ad194` showed a 30.123 s, 34.2 g cup matching the grinder receipt. It also exposed a pre-tare weight and an unwanted rinse overlay.
+- **Replayed locally.** Updated filtering excluded the initial cup weight and kept a 3.651 s rinse off screen. Build `d161d160` showed the ready message after subscription on S31. Failure and recovery messages were checked in simulation.
+- **Still open.** Repeat a normal brew and the usual brief cleaning cycle on the corrected firmware. Verify each S3 panel, headless USB and the 4B dark-screen report independently.
+
+[Display guide](LIVE_SHOTS.md) · [S31 timing evidence](MOSAICO.md#mini-r-shot-observation) · [Screen gallery](GALLERY.md)
+
 ## S31 recipe-weight controls (2026-12-08)
 
 Build `94049cc6` resolves the current grinder recipe against both machine
@@ -64,12 +89,10 @@ target or imply that the new board replayed the cup.
 The original 480 x 480 S3 AMOLED adaptation is public on
 [`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216).
 The S31 branch also contains shared display code.
-Neither board adaptation has been merged into `main`.
+Use the branch for the target board to select its default build.
 The [compatibility matrix](COMPATIBILITY.md) identifies the source and evidence
-for each board. The [English overview](../README.md) includes S31. The
-[Chinese](../README.zh-CN.md) and [German](../README.de.md) introductions now
-link to the new S31 support in an English notice; their remaining text retains
-the earlier S3 scope.
+for each board. The [English](../README.md), [Chinese](../README.zh-CN.md)
+and [German](../README.de.md) guides cover all six profiles.
 
 The AMOLED work adds optional rotation with matched touch, battery-session
 behavior, retained scale battery history, compact boiler warm-up estimates and
@@ -131,7 +154,7 @@ See the [exact-build status](AMOLED216.md#validation-status-2026-10-23).
 | Production release/security | Still experimental. The USB distribution has no production certification or armed eFuse tool. |
 
 The S3 integrated CI job includes host and crypto checks, LCD/AMOLED simulator
-self-tests and `touchscreen`, `headless` and `amoled216` firmware builds. The
+self-tests and all five S3 integrated builds on `main`. The
 S31 job uses its own checkout and the IDF revision documented in
 [MOSAICO.md](MOSAICO.md), builds `mosaico` before host/crypto checks to obtain
 cJSON, and uses public synthesized sound cues.
@@ -158,7 +181,7 @@ UI calls the same board's Hub directly. Their setup guides must not be mixed.
 
 ## Remaining work, in order
 
-1. Repeat S31 cup acceptance beyond the single verified `96c43cd7` cup,
+1. Repeat S31 cup acceptance with the current tare and rinse filters,
    followed by battery-runtime and charging checks. Recheck rotation,
    touch and sound if subsequent changes affect those paths.
 2. Verify a real cup on `b923fa91`, then repeat alternating-handle tests beyond

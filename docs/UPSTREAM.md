@@ -1,5 +1,12 @@
 # Upstream comparison and validation
 
+## Local additions · 2026-12-16
+
+The [Mini R observer](LIVE_SHOTS.md), native shot dial and integrated
+USB distribution are local ESP-IDF features. The desktop protocol reviews
+below refer to the dated upstream revisions. See [build evidence](PROGRESS.md)
+for the scope of device testing.
+
 ## Current scoped port: 2026-11-06
 
 Reviewed upstream `main` at
@@ -78,6 +85,13 @@ One-shot ordinary CSV recipe following is an integrated-port addition, not a
 new upstream Generic WiFi field. It uses the authenticated grinder web export,
 exact task UUID matching and existing Hub command guards. The root lightweight
 firmware does not gain coffee-machine controls through a parser-only update.
+
+The scale-cache publication check fetched upstream again on 2026-10-22; main
+remained `ebaac65`, with no new delta to port. The cache fix belongs to the
+integrated Hub and does not change the Generic WiFi protocol or feedback rules.
+The subsequent OTA/scale acceptance documentation publication fetched both
+remotes again on the same date. Companion main contained PR #3 (`4529319`), and
+Rust upstream remained `ebaac65`; no additional upstream port was needed.
 
 The integrated runtime source and its import pin are recorded in
 [`firmware/integrated/UPSTREAM.md`](../firmware/integrated/UPSTREAM.md).

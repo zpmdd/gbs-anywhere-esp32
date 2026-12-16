@@ -14,9 +14,17 @@ BQ27220 battery readings, ES8311 sound and USB CDC. Hardware support remains
 experimental. Build `96c43cd7` completed one sleep/wake and new-cup return;
 repeatability and endurance remain open as detailed below.
 
-## Mini R shot observation (local experimental branch)
+## Mini R shot observation
 
-The `manes/s31-shot-observe` build reuses an authenticated machine connection
+[How to read the dial](LIVE_SHOTS.md) · [Screen gallery](GALLERY.md) · [Build and toolchain](#hardware-and-toolchain)
+
+| Subscription active | Live view | Subscription unavailable |
+| :---: | :---: | :---: |
+| ![Ready](images/s31-wake-ready.png) | ![Flow dial](images/s31-shot-running.png) | ![Subscription failed](images/s31-subscription-failed.png) |
+
+These synthetic examples illustrate the S31 branch. Other integrated boards share the observer. The field results below apply to S31 only.
+
+The `manes/s31` firmware reuses an authenticated machine connection
 after a successful routine read. It enables notifications on the verified
 adjacent 0x2902 descriptor of `0e0b7847-e12b-09a8-b04b-8e0922a9abab`.
 Setup can occupy the BLE worker for up to five seconds per attempt, with
@@ -53,7 +61,7 @@ stop message. The mass and duration agreed with the acknowledged grinder
 result. One observed shot establishes field availability on this setup.
 Repeatability on other machines, profiles or firmware remains untested.
 
-For the next authorized test, keep the other observer off, leave the
+For a repeat measurement, keep the other observer off, leave the
 factory scale pairing and learning enabled, and use only normal coffee
 extractions. Never run an empty shot with the scale connected. Wait for
 `state=subscribed` before grinding. Read the authenticated LAN endpoint
@@ -76,7 +84,7 @@ deep sleep. RAM holds 1,024 records and returns up to 24 per page. Check
   contain measured `finalMg` or time-mode `recipeMg`. Neither drives the
   observer. An unsuccessful job ends with `jobEnded`.
 
-### Home screen subscription status (S31 only)
+### Home screen subscription status
 
 The machine icon still shows control readiness. The adjacent Bluetooth
 icon uses the shot observer on the same connection. It reads local state
@@ -98,7 +106,7 @@ a green Bluetooth icon and the ready heading after subscription on the
 first attempt. The previous receipt and settings were retained. Pending,
 failed, stale and disconnected UI states were exercised in the simulator.
 
-### Full-screen flow dial (S31 only)
+### Full-screen flow dial
 
 The first Group 1 start for a new grinder job immediately opens a
 read-only layer over the current page. The job number is captured when
@@ -147,7 +155,7 @@ Build `f550ed5b` booted in `ota_0` after the S31 build, host checks and native
 LVGL replay of both recorded brews. The 3.651 s rinse never opened a
 layer. Five synthetic dial states matched the headless sanitizer render
 pixel-for-pixel. Verification of tare and rinse behavior on a real shot is pending.
-On the next authorized normal brew, verify immediate entry, the first
+On the next normal brew, verify immediate entry, the first
 plotted weight, the scale, the grinder receipt and the usual short rinse.
 
 ## Recipe-weight field comparison

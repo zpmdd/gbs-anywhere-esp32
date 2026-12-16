@@ -1,5 +1,12 @@
 # Changelog
 
+## Mini R live shots and six refreshed USB images · 2026-12-16
+
+- Read time and live mass from the machine's Bluetooth notifications. Leave the scale paired to the machine and keep the Cloud receipt path independent.
+- Show subscription problems in the home heading. Put flow, elapsed time, weight and target guides on each of the five screens. Expose the same event stream on integrated headless.
+- Ignore pre-tare readings and delay unconfirmed manual starts to filter short rinses. A repeat cup on the corrected firmware remains open.
+- Rebuild all six installer profiles and verify the native USB console on headless. Update the [three-language overview](README.md), [gallery](docs/GALLERY.md), [shot guide](docs/LIVE_SHOTS.md) and [version table](docs/PROGRESS.md#usb-firmware-set).
+
 ## Web Serial installation for six boards - 2026-12-16
 
 - [Install from USB](docs/WEB_INSTALLER.md) using the hosted service or a ZIP
@@ -9,6 +16,18 @@
 - Use native USB and BOOT for the `main` headless profile. Restore the `main`
   LCD 4B build and increase the `manes/s31` CDC transmit buffer.
 - Keep the single-client rule. Field evidence remains tied to the tested builds.
+
+## Integrated board profiles - 2026-12-16
+
+- Select the target by [hardware branch](docs/DEVICE_PROFILES.md) with
+  `sh tools/build-device.sh`. Keep the separate lightweight root application.
+- Bring the S31 recipe, receipt, adjustment readback, follow-grinder and smart
+  steam paths to all integrated S3 builds. Preserve the original OTA layouts.
+- Share the S31 home screen across both display sizes. The LCD third shortcut
+  now selects 36 g. Set 35 g on the adjustable fourth key if needed.
+- Expose authenticated follow and scale controls on headless S3. Allow the
+  terminating byte of newly generated access tokens without truncating them.
+- Hardware checks on the new builds are pending.
 
 ## S31 grinder-follow standby and smart steam - 2026-12-11
 

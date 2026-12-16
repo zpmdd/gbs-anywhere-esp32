@@ -131,9 +131,9 @@ static struct {
     bool mode_draft, dim_draft;
     lv_obj_t *connection_dots[4], *steam_toggle, *choices[4], *confirm_button;
 } ui;
+LV_FONT_DECLARE(gbs_spacing_16)
 #ifdef HUB_EQUIPMENT_SCENE
 LV_FONT_DECLARE(gbs_font_16)
-LV_FONT_DECLARE(gbs_spacing_16)
 LV_FONT_DECLARE(gbs_spacing_18)
 
 static bool spacing_confirmed(void)

@@ -1,47 +1,47 @@
 {
-  "version": "f7ad6f052e60",
+  "version": "502f6ac34acb",
   "boards": {
     "headless": {
       "manifest": "headless/manifest.json",
       "installable": true,
-      "sha256": "09b068115710e0e1d443a011962a6d1e345b55e9a1bf434c02e2e8c04c426fcd",
-      "version": "f37d0546",
-      "commit": "b864ffed75adb3917d189ac40e37e44e2d590778"
+      "sha256": "fd81ca2c06ac6d6389c7f612f9bb0e7baf8e35a740a6916afd3f16b26de68481",
+      "version": "82d44673",
+      "commit": "0ed0f34d55a518aa91ebab3790cf0ae961d47331"
     },
     "touchscreen": {
       "manifest": "touchscreen/manifest.json",
       "installable": true,
-      "sha256": "329015155985095f5adcc0f3ea7416d2117b74d2fbc39c184f21bd90ab5c3bf3",
-      "version": "5a59fa3c",
-      "commit": "c58246880a0447ca48ecc4e6654723c8233dba1a"
+      "sha256": "3090c7e5c479cdc50cc68898be6cd44122fd141b2cc0d3a9c61847427a55f370",
+      "version": "74910a94",
+      "commit": "6f927c00ac52b83adb5d85eca42f045e0390d8ca"
     },
     "amoled175": {
       "manifest": "amoled175/manifest.json",
       "installable": true,
-      "sha256": "589b438fe15851303cd37261dd2c1ca9f18c8aab3deaac6416f0f486495c0dcc",
-      "version": "81f139d4",
-      "commit": "8a416e0184aaf461858f07e937938d442bdee931"
+      "sha256": "11dc26353a9622273aa87afa61360b700124e5d644e5cafb55d6875aabe55c62",
+      "version": "4b194a20",
+      "commit": "9f1bc2b7b39676c1cc05dcf26dc4a9ad984ff6b4"
     },
     "amoled216": {
       "manifest": "amoled216/manifest.json",
       "installable": true,
-      "sha256": "157ab0a5c58d89d8032035161dc09ce4b8f1b9483566667c2260407abfd4bfe9",
-      "version": "ec1da72a",
-      "commit": "4f5cb88780433474c7faf3458fd26ce8e6f5585a"
+      "sha256": "79673964e06c9d46e8cc04e2940f933bda8e7ae1f48aa22a7434ebee9f01dd4e",
+      "version": "0c74b6eb",
+      "commit": "29819134b0f49b285c34fede0d1b71868c4213af"
     },
     "mosaico": {
       "manifest": "mosaico/manifest.json",
       "installable": true,
-      "sha256": "82840bf1043124efb22ac8733c02dec323405c28199f19dacdb23517d958f950",
-      "version": "ac703c36",
-      "commit": "c55183ae48a77670c4cf1c727404d1f7c16286e2"
+      "sha256": "48471c761888d890b995778c7b5657999dcb7ee7d4881cebb704837e693f32db",
+      "version": "20cd79dd",
+      "commit": "45e219e593e92edd116650e9d6c9233fb8cdbc70"
     },
     "lcd4b": {
       "manifest": "lcd4b/manifest.json",
       "installable": true,
-      "sha256": "4d7cdc2e9208555994c8f20290f210b85593043eaed45fa27b55cf0b6aa4c813",
-      "version": "8b780ff9",
-      "commit": "647f9a749d8080b0ee8bd712532c4eb79580ed75"
+      "sha256": "e31f16adc13ff125bbc598de671663ce0c17408f30469b5c13e8ba65501c623f",
+      "version": "f5efff97",
+      "commit": "6875bbf67691065355d464b40c5ee412b810b5a8"
     }
   }
 }

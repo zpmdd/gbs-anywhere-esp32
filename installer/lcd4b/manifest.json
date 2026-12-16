@@ -1,18 +1,18 @@
 {
   "branch": "main",
-  "commit": "647f9a749d8080b0ee8bd712532c4eb79580ed75",
+  "commit": "6875bbf67691065355d464b40c5ee412b810b5a8",
   "model": "lamabuddy-esp32s3-lcd4b",
   "name": "Waveshare ESP32-S3-Touch-LCD-4B · 测试版",
   "chip": "ESP32-S3",
   "flash": "16MB",
-  "elfSha256": "8b780ff988eb4ef45fc9f955ac1632d67221f32728e8a614d67894fa41ac9ef2",
+  "elfSha256": "f5efff97fed51b70519355f93e9929860fb6cf7d2baf85fed13024a9e12832b0",
   "parts": [
     {
       "path": "bootloader.bin",
       "offset": 0,
       "size": 20832,
-      "sha256": "c3bf4d5e19c210b8a6497baef0f6b5e711b9a158896341e17d37114b573346cf",
-      "md5": "b855d588b38e1c99ed97eafce0f6a0c1"
+      "sha256": "26e6acd32d8d20912d5cf9a25cadd19235ff742008cff9181f0dd91175f97fda",
+      "md5": "d30b6d7426406dda76e285ca1367c948"
     },
     {
       "path": "partition-table.bin",
@@ -31,9 +31,9 @@
     {
       "path": "lamabuddy_esp32_s3_hub.bin",
       "offset": 196608,
-      "size": 3852256,
-      "sha256": "5408c4e9926e48d865c62f4b00665ef233aae0012d224d8e7f17329988acfbf9",
-      "md5": "077c41f78cf853b6689b803ff3b6dc49"
+      "size": 3913600,
+      "sha256": "f144216854654ade92bfaad7b75f22e15ca4eb7246e1da8de3f75305e25ae28e",
+      "md5": "bab0385d968e4468ce73e5a27c82480b"
     }
   ]
 }

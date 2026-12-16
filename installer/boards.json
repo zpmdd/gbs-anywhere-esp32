@@ -1,8 +1,8 @@
 {
-  "headless": {"branch":"main","commit":"b864ffed75adb3917d189ac40e37e44e2d590778","model":"lamabuddy-esp32s3-integrated","name":"ESP32-S3 · 无屏集成版 N8R8"},
-  "touchscreen": {"branch":"manes/lcd-169","commit":"c58246880a0447ca48ecc4e6654723c8233dba1a","model":"lamabuddy-esp32s3-touch","name":"Waveshare ESP32-S3-Touch-LCD-1.69"},
-  "amoled175": {"branch":"manes/amoled-175","commit":"8a416e0184aaf461858f07e937938d442bdee931","model":"lamabuddy-esp32s3-amoled175","name":"Waveshare ESP32-S3-Touch-AMOLED-1.75 · 圆屏"},
-  "amoled216": {"branch":"manes/amoled-216","commit":"4f5cb88780433474c7faf3458fd26ce8e6f5585a","model":"lamabuddy-esp32s3-amoled216","name":"Waveshare ESP32-S3-Touch-AMOLED-2.16 · 方屏"},
-  "mosaico": {"branch":"manes/s31","commit":"c55183ae48a77670c4cf1c727404d1f7c16286e2","model":"lamabuddy-esp32s31-mosaico","name":"Espressif ESP-Mosaico · ESP32-S31"},
-  "lcd4b": {"branch":"main","commit":"647f9a749d8080b0ee8bd712532c4eb79580ed75","model":"lamabuddy-esp32s3-lcd4b","name":"Waveshare ESP32-S3-Touch-LCD-4B · 测试版"}
+  "headless": {"branch":"main","commit":"0ed0f34d55a518aa91ebab3790cf0ae961d47331","model":"lamabuddy-esp32s3-integrated","name":"ESP32-S3 · 无屏集成版 N8R8"},
+  "touchscreen": {"branch":"manes/lcd-169","commit":"6f927c00ac52b83adb5d85eca42f045e0390d8ca","model":"lamabuddy-esp32s3-touch","name":"Waveshare ESP32-S3-Touch-LCD-1.69"},
+  "amoled175": {"branch":"manes/amoled-175","commit":"9f1bc2b7b39676c1cc05dcf26dc4a9ad984ff6b4","model":"lamabuddy-esp32s3-amoled175","name":"Waveshare ESP32-S3-Touch-AMOLED-1.75 · 圆屏"},
+  "amoled216": {"branch":"manes/amoled-216","commit":"29819134b0f49b285c34fede0d1b71868c4213af","model":"lamabuddy-esp32s3-amoled216","name":"Waveshare ESP32-S3-Touch-AMOLED-2.16 · 方屏"},
+  "mosaico": {"branch":"manes/s31","commit":"45e219e593e92edd116650e9d6c9233fb8cdbc70","model":"lamabuddy-esp32s31-mosaico","name":"Espressif ESP-Mosaico · ESP32-S31"},
+  "lcd4b": {"branch":"main","commit":"6875bbf67691065355d464b40c5ee412b810b5a8","model":"lamabuddy-esp32s3-lcd4b","name":"Waveshare ESP32-S3-Touch-LCD-4B · 测试版"}
 }

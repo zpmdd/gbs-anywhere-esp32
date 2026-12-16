@@ -1,18 +1,18 @@
 {
   "branch": "manes/s31",
-  "commit": "c55183ae48a77670c4cf1c727404d1f7c16286e2",
+  "commit": "45e219e593e92edd116650e9d6c9233fb8cdbc70",
   "model": "lamabuddy-esp32s31-mosaico",
   "name": "Espressif ESP-Mosaico · ESP32-S31",
   "chip": "ESP32-S31",
   "flash": "16MB",
-  "elfSha256": "ac703c361f16132b0e58992afaa1ecb091444228532040996e5a84094efb5076",
+  "elfSha256": "20cd79ddb412b6a093dd6b06db5c6a43f9cae5d90f9ad11f283f33a98365a570",
   "parts": [
     {
       "path": "bootloader.bin",
       "offset": 8192,
       "size": 22384,
-      "sha256": "49e742683dbd78e72935497197fae5342ca1cfc83db9b6723791467db6b892b4",
-      "md5": "3ea4a4a9f836a02ba587cb033f5e4411"
+      "sha256": "19359a01793ac3d99ca5e9a23860432aa98ca5caf97ad7b5f261640560b268ba",
+      "md5": "a547e44cb54e3f836d32b32ec7ec5849"
     },
     {
       "path": "partition-table.bin",
@@ -31,9 +31,9 @@
     {
       "path": "lamabuddy_esp32_s3_hub.bin",
       "offset": 196608,
-      "size": 4923888,
-      "sha256": "87b9ca3d39141ef45cf640bc42c952d58bef1acb4a89cf30c93676f6e9d42d48",
-      "md5": "3fc3036052e063690353f2d930d31ad3"
+      "size": 4967744,
+      "sha256": "efec2d57ca3ccee75dccbeebad65fc935ed35340d9aceb76a1f1c2593fb6ed55",
+      "md5": "eb69db82cae1afe5fb7b88d27435d3ce"
     }
   ]
 }

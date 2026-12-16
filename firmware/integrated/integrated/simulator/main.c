@@ -573,7 +573,14 @@ static void advance_camera(unsigned ms)
     paint();
 }
 
-/* Same synthetic cup and camera timestamps for all three native displays. */
+// The ambient light varies even when the amber jets are off.
+static bool espresso_stream(uint32_t pixel)
+{
+    unsigned red=(pixel>>16)&255,blue=pixel&255;
+    return red>120 && red>blue+70;
+}
+
+/* Same synthetic cup and camera timestamps for all native displays. */
 static void workflow_review(const char *directory)
 {
     unsigned before=requests;
@@ -594,7 +601,22 @@ static void workflow_review(const char *directory)
     advance_camera(2560);save_screen(directory,"3-setting");
     strcpy(bridge.recipe_phase,"applied");gbs_ui_set_bridge(&bridge);
     machine.weight=machine.dose1=30;gbs_ui_set_machine(&machine);
-    advance_camera(5160);save_screen(directory,"4-waiting");
+    advance_camera(6400);save_screen(directory,"4-waiting");
+    // Sample both jets after native scaling. The camera holds between pours.
+#ifdef HUB_AMOLED_216
+    const int left=197*WIDTH+357,right=197*WIDTH+377;
+#else
+    const int left=105*WIDTH+178,right=105*WIDTH+188;
+#endif
+    assert(!espresso_stream(pixels[left]) && !espresso_stream(pixels[right]));
+    advance_camera(3500);
+    assert(espresso_stream(pixels[left]) && espresso_stream(pixels[right]));
+    assert(find_text(lv_scr_act(),"等待本杯结果") && !find_text(lv_scr_act(),"正在萃取"));
+    save_screen(directory,"4-pouring");
+    advance_camera(4800);
+    assert(!espresso_stream(pixels[left]) && !espresso_stream(pixels[right]));
+    advance_camera(3900);
+    assert(espresso_stream(pixels[left]) && espresso_stream(pixels[right]));
     bridge.pending=true;bridge.answer_deadline_ms=140000;
     bridge.flow_result_valid=true;
     bridge.flow_result_grams=bridge.unconfirmed_grams=30.2;
@@ -1884,7 +1906,23 @@ static void approved_frame(const char *directory,const char *name,int64_t now)
     gbs_ui_set_device(&device);
     gbs_ui_tick(now);
 #ifdef HUB_EQUIPMENT_SCENE
-    gbs_scene_step(lv_tick_get()+5000);
+    // Advance the actual LVGL clock across stage boundaries. A single
+    // future timestamp can leave the following snapshot in the old shot.
+    bool waiting=!strcmp(name,"04-wait-result");
+    for(int i=0;i<(waiting?48:90) && gbs_scene_active();i++) {
+        lv_tick_inc(100);
+        gbs_scene_step(lv_tick_get());
+    }
+    if(waiting) {
+        assert(gbs_scene_active());
+        paint();
+        save_screen(directory,"04-wait-cup");
+        // Keep synthetic job time fixed while the illustration advances.
+        for(int i=0;i<36;i++) {
+            lv_tick_inc(100);
+            gbs_scene_step(lv_tick_get());
+        }
+    }
 #endif
     paint(); visible_labels(lv_scr_act());
     unsigned index=0;
@@ -1929,10 +1967,33 @@ static void trajectory_test(void)
     approved_recipe("applied");
     assert(find_text(lv_scr_act(),"等待本杯结果")); // Text is never held for the camera.
     assert(run_motion(5200)>125 && gbs_scene_active());
-    unsigned breaths=run_motion(1000);
-    assert(breaths>=9 && breaths<=11);
+    uint32_t midway=pixels[115*WIDTH+360];
+    assert(run_motion(1500)>20 && gbs_scene_active());
+    uint32_t paddle=pixels[115*WIDTH+360];
+    assert(paddle!=midway);
+    const int left=197*WIDTH+357,right=197*WIDTH+377;
+    assert(!espresso_stream(pixels[left]) && !espresso_stream(pixels[right]));
+    assert(run_motion(4000)==100 && gbs_scene_active());
+    assert(pixels[115*WIDTH+360]==paddle);
+    assert(espresso_stream(pixels[left]) && espresso_stream(pixels[right]));
+    assert(find_text(lv_scr_act(),"等待本杯结果") && !find_text(lv_scr_act(),"正在萃取"));
+    gbs_ui_tick(27000); paint();
+    assert(find_text(lv_scr_act(),"02:43"));
+    previous=pixels[left];
+    tap(420,48);
+    assert(!gbs_scene_active() && run_motion(800)==0);
+    tap(48,48); paint();
+    assert(gbs_ui_page()==GBS_PAGE_HOME && gbs_scene_active() && pixels[left]==previous);
+    run_motion(4800);
+    assert(pixels[115*WIDTH+360]==paddle);
+    assert(!espresso_stream(pixels[left]) && !espresso_stream(pixels[right]));
+    run_motion(3900);
+    assert(pixels[115*WIDTH+360]==paddle);
+    assert(espresso_stream(pixels[left]) && espresso_stream(pixels[right]));
+    assert(find_text(lv_scr_act(),"等待本杯结果") && requests==controls && data_requests==reads);
     previous=pixels[171*WIDTH+353];
 
+    uint32_t jet_left=pixels[left],jet_right=pixels[right];
     // A direct receipt with no intervening "sending" is the usual fast path.
     bridge.job=bridge.pending=bridge.recipe_current=false; bridge.job_id[0]=0;
     bridge.successes=1; bridge.result_grams=19.4; bridge.result_seconds=62.515;
@@ -1942,6 +2003,7 @@ static void trajectory_test(void)
     gbs_ui_set_bridge(&bridge);
     assert(gbs_scene_step(lv_tick_get())); paint();
     assert(pixels[171*WIDTH+353]==previous);
+    assert(pixels[left]==jet_left && pixels[right]==jet_right);
     assert(find_text(lv_scr_act(),"本杯已回传") && find_text(lv_scr_act(),"正在核对调磨"));
     run_motion(240);
     bridge.adjustment_checking=false;
@@ -1974,9 +2036,15 @@ static void trajectory_test(void)
     assert(gbs_scene_step(lv_tick_get())); paint();
     assert(pixels[171*WIDTH+353]==previous);
     assert(run_motion(1600)>40 && !gbs_scene_active());
+    gbs_scene_select(SCENE_WAIT,0);
+    assert(run_motion(3300)>90 && gbs_scene_active());
+    previous=pixels[171*WIDTH+353];
     approved_result();
-    assert(gbs_scene_active());
+    assert(gbs_scene_active() && gbs_scene_step(lv_tick_get()));
+    paint();
+    assert(pixels[171*WIDTH+353]==previous);
     run_motion(710);
+    assert(pixels[171*WIDTH+353]!=previous);
     previous=pixels[171*WIDTH+353];
     tap(420,48);
     assert(gbs_ui_page()==GBS_PAGE_SETTINGS && !gbs_scene_active());
@@ -1987,7 +2055,7 @@ static void trajectory_test(void)
     assert(gbs_ui_page()==GBS_PAGE_HOME && gbs_scene_active());
     assert(pixels[171*WIDTH+353]==previous);
     assert(requests==controls && data_requests==reads);
-    puts("Mosaico motion: paced transfer, breathing, direct ack, dial, interruption and navigation passed");
+    puts("Equipment motion: medium framing, cup loop, pullback, direct ack, dial, interruption and navigation passed");
 }
 #endif
 

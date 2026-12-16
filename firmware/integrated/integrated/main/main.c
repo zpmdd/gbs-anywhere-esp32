@@ -481,7 +481,8 @@ static void prepare_answer(const gbs_coffee_t *coffee, bool cancel)
     canceled = cancel;
     answer = *coffee;
     result_observed_ms = gbs_now_ms();
-    gbs_uuid(event_uuid);
+    // Keep the existing random v4 fallback for devices with non-v4 job IDs.
+    if (!gbs_brew_uuid_from_grind(current.uuid, event_uuid)) gbs_uuid(event_uuid);
     pending = true;
     answer_deadline_us = esp_timer_get_time() + (cancel ? 20000000LL : 120000000LL);
     if (coffee->time_ms > ledger.watermark_ms) ledger.watermark_ms = coffee->time_ms;

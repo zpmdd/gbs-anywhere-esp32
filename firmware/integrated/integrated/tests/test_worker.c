@@ -34,6 +34,7 @@ void gbs_recipe_follow_tick(bool allowed) {
 static gbs_coffee_t fake_coffee;
 static const char *ID = "11111111-1111-4111-8111-111111111111";
 static const char *NEW_ID = "33333333-3333-4333-8333-333333333333";
+static char sent_event[37];
 
 #ifdef HUB_MOSAICO
 static unsigned spacing_calls;
@@ -119,7 +120,10 @@ esp_err_t gbs_grinder(const char *endpoint, const cJSON *body, cJSON **reply, ch
         assert(!strcmp(durable_ledger.last_outcome,"pending_result")||!strcmp(durable_ledger.last_outcome,"pending_cancel"));
         assert(durable_ledger.watermark_ms>=answer.time_ms);
         assert(!strcmp(cJSON_GetObjectItem(body, "grindUuid")->valuestring, ID));
-        assert(!strcmp(cJSON_GetObjectItem(body, "brewEventUuid")->valuestring, "22222222-2222-4222-8222-222222222222"));
+        const char *event = cJSON_GetObjectItem(body, "brewEventUuid")->valuestring;
+        assert(gbs_uuid_valid(event) && event[14] == '4' && strchr("89ab", event[19]));
+        assert(strcmp(event, ID) && !strcmp(event, event_uuid));
+        strcpy(sent_event, event);
         if (!ongoing) strcpy(status, "ClientErrorOngoingJobNotExisting");
         else ongoing = false;
         if (fail_commit_after_done) fail_commit=true;
@@ -257,6 +261,34 @@ static void measured(void)
     clock_us += 45000000;
     fake_coffee.time_ms = gbs_now_ms(); fake_coffee.duration_ms = 33052; fake_coffee.mass_mg = 29800;
     coffee_tick();
+}
+static void event_identity(void)
+{
+    // Identical clocks, results and stuck RNG, including after a simulated restart.
+    const char *original = ID;
+    char first[37];
+    for (unsigned i = 0; i < 3; ++i) {
+        reset();
+        ID = i == 1 ? NEW_ID : original;
+        listed_job = true;
+        jobs_tick();
+        measured();
+        assert(accept_calls == 1 && done_calls == 1 && !have_job && ledger.successes == 1);
+        assert(sent_duration_ms == 33052 && sent_mass_mg == 29800);
+        assert(receipt_stored && !strcmp(sent_event, durable_receipt.brew_uuid));
+        if (!i) strcpy(first, sent_event);
+        else if (i == 1) assert(strcmp(first, sent_event));
+        else assert(!strcmp(first, sent_event));
+    }
+    // A non-v4 job still uses the legacy v4 generator.
+    reset();
+    ID = "11111111-1111-7111-8111-111111111111";
+    listed_job = true;
+    jobs_tick();
+    measured();
+    assert(done_calls == 1 && !strcmp(sent_event, "22222222-2222-4222-8222-222222222222"));
+    ID = original;
+    puts("Brew event identity: distinct grinds, stable event and unchanged feedback passed");
 }
 static void idle_coffee_scheduling(void)
 {
@@ -440,7 +472,7 @@ static void feedback_receipts(void)
         cJSON *j=cJSON_CreateObject(); add_display_state(j);
         cJSON *r=cJSON_GetObjectItem(j,"last_feedback_receipt");
         assert(r && !strcmp(cJSON_GetObjectItem(r,"grind_uuid")->valuestring,ID));
-        assert(!strcmp(cJSON_GetObjectItem(r,"brew_event_uuid")->valuestring,"22222222-2222-4222-8222-222222222222"));
+        assert(!strcmp(cJSON_GetObjectItem(r,"brew_event_uuid")->valuestring,sent_event));
         assert(cJSON_GetObjectItem(r,"response_ms")->valuedouble==observed+120);
         assert(!have_job && !last_job_uuid[0] && !done_calls);
         cJSON_Delete(j);
@@ -567,6 +599,7 @@ static void spacing_timeout(void)
 
 int main(void)
 {
+    event_identity();
     feedback_receipts();
 #ifdef HUB_MOSAICO
     power_follow();
@@ -713,10 +746,13 @@ int main(void)
 
     reset(); listed_job = true; jobs_tick(); ongoing = false; measured();
     assert(pending && ongoing_missing);
+    char retry_event[37];
+    strcpy(retry_event, sent_event);
     listed_job = true; fail_accept_reply = true; jobs_tick();
     assert(pending && ongoing && !ongoing_missing);
     fail_accept_reply = false; jobs_tick();
     assert(!have_job && ledger.successes == 1 && done_calls == 2);
+    assert(!strcmp(sent_event, retry_event) && !strcmp(durable_receipt.brew_uuid, retry_event));
 
     reset(); listed_job = true; fail_accept_reply = true; jobs_tick(); measured();
     clock_us = answer_deadline_us + 1; fail_accept_reply = false; jobs_tick();

@@ -10,6 +10,8 @@ static bool listed_job, ongoing, fail_poll, fail_accept_reply, fail_done_reply, 
 static int accept_calls, done_calls, http_refusal;
 static gbs_coffee_t fake_coffee;
 static const char *ID = "11111111-1111-4111-8111-111111111111";
+static const char *NEW_ID = "33333333-3333-4333-8333-333333333333";
+static char sent_event[37];
 
 void test_log(const char *tag, const char *format, ...) { (void)tag; (void)format; }
 const char *esp_err_to_name(esp_err_t err) { return err == ESP_OK ? "ESP_OK" : "ESP_ERR_TIMEOUT"; }
@@ -46,7 +48,10 @@ esp_err_t gbs_grinder(const char *endpoint, const cJSON *body, cJSON **reply, ch
     } else {
         assert(!strcmp(endpoint, "brewDone")); ++done_calls;
         assert(!strcmp(cJSON_GetObjectItem(body, "grindUuid")->valuestring, ID));
-        assert(!strcmp(cJSON_GetObjectItem(body, "brewEventUuid")->valuestring, "22222222-2222-4222-8222-222222222222"));
+        const char *event = cJSON_GetObjectItem(body, "brewEventUuid")->valuestring;
+        assert(gbs_uuid_valid(event) && event[14] == '4' && strchr("89ab", event[19]));
+        assert(strcmp(event, ID) && !strcmp(event, event_uuid));
+        strcpy(sent_event, event);
         if (!ongoing) strcpy(status, "ClientErrorOngoingJobNotExisting");
         else ongoing = false;
         if (fail_done_reply) { strcpy(status, "TransportError"); return ESP_ERR_TIMEOUT; }
@@ -76,8 +81,35 @@ static void measured(void)
     fake_coffee.time_ms = gbs_now_ms(); fake_coffee.duration_ms = 33052; fake_coffee.mass_mg = 29800;
     coffee_tick();
 }
+static void event_identity(void)
+{
+    // Identical clocks, results and stuck RNG, including after a simulated restart.
+    const char *original = ID;
+    char first[37];
+    for (unsigned i = 0; i < 3; ++i) {
+        reset();
+        ID = i == 1 ? NEW_ID : original;
+        listed_job = true;
+        jobs_tick();
+        measured();
+        assert(accept_calls == 1 && done_calls == 1 && !have_job && ledger.successes == 1);
+        if (!i) strcpy(first, sent_event);
+        else if (i == 1) assert(strcmp(first, sent_event));
+        else assert(!strcmp(first, sent_event));
+    }
+    // A non-v4 job still uses the legacy v4 generator.
+    reset();
+    ID = "11111111-1111-7111-8111-111111111111";
+    listed_job = true;
+    jobs_tick();
+    measured();
+    assert(done_calls == 1 && !strcmp(sent_event, "22222222-2222-4222-8222-222222222222"));
+    ID = original;
+    puts("Brew event identity: distinct grinds, stable event and unchanged feedback passed");
+}
 int main(void)
 {
+    event_identity();
     reset(); listed_job = true; jobs_tick();
     cJSON *display = cJSON_CreateObject();
     add_display_state(display);
@@ -140,10 +172,13 @@ int main(void)
 
     reset(); listed_job = true; jobs_tick(); ongoing = false; measured();
     assert(pending && ongoing_missing);
+    char retry_event[37];
+    strcpy(retry_event, sent_event);
     listed_job = true; fail_accept_reply = true; jobs_tick();
     assert(pending && ongoing && !ongoing_missing);
     fail_accept_reply = false; jobs_tick();
     assert(!have_job && ledger.successes == 1 && done_calls == 2);
+    assert(!strcmp(sent_event, retry_event));
 
     reset(); listed_job = true; fail_accept_reply = true; jobs_tick(); measured();
     clock_us = answer_deadline_us + 1; fail_accept_reply = false; jobs_tick();

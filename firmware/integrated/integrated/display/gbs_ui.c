@@ -158,7 +158,7 @@ static void select_equipment(gbs_ui_stage_t stage,bool received,bool manual,bool
     bool confirmed=received && !ui.bridge.adjustment_checking && spacing_confirmed();
     gbs_scene_t scene=SCENE_WIDE;
     if(received) scene=confirmed?SCENE_CONFIRMED:ui.bridge.adjustment_checking?SCENE_CHECKING:SCENE_UNKNOWN;
-    else if(stage==GBS_UI_SENDING) scene=SCENE_WAIT;
+    else if(stage==GBS_UI_SENDING) scene=SCENE_SENDING;
     else if(stage==GBS_UI_WAIT && !manual && !closing) {
         const char *phase=ui.bridge.recipe_phase;
         if(recipe_active && (!strcmp(phase,"waiting") || !strcmp(phase,"reading"))) scene=SCENE_GRIND;

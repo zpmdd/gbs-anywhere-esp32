@@ -25,13 +25,13 @@
 [![Status: experimentell](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
 
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/images/project-cover-mobile.png">
-  <img src="docs/images/project-cover.png" alt="Native AMOLED-Oberfläche mit synthetischen Demodaten.">
+  <source media="(max-width: 640px)" srcset="docs/images/amoled175-home.png">
+  <img src="docs/images/amoled175-workflow.png" alt="Native AMOLED-Oberfläche mit synthetischen Demodaten.">
 </picture>
 
-[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 2.16** · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 1.75** · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
 
-`manes/amoled-216` · `sh firmware/integrated/tools/build-integrated.sh amoled216`
+[Waveshare ESP32-S3-Touch-AMOLED-1.75 · 466 × 466 · experimental](docs/AMOLED175.md) · `manes/amoled-175` · `sh firmware/integrated/tools/build-integrated.sh amoled175`
 
 [Integrated device builds](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 
@@ -92,6 +92,7 @@ Die Bilder sind keine Gerätefotos und kein Nachweis eines neuen Praxistests.
 | Board / Variante | Display · Flash / PSRAM | Quelle und Stand |
 | --- | --- | --- |
 | **Waveshare ESP32-S3-Touch-LCD-1.69**, integriert | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), `touchscreen`; Touch, Rezeptübernahme in beide Richtungen, OTA und Waagenstatus praktisch geprüft. |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | 466 × 466 · 16 MB / 8 MB | [`amoled175`](docs/AMOLED175.md) · Experimental · simulator only |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.16**, integriert | 480 × 480 · 16 MB / 8 MB | AMOLED-Branch, `amoled216`; Rotation, PWR-Zyklen, Akkuhistorie und Bezüge geprüft. Letzte Anzeigekorrektur benötigt noch einen Praxistest über mehrere Bezüge. |
 | **ESP32-S3 ohne Display**, schlanke Bridge | 8 MB / 8 MB octal | `main`, Root-Anwendung; Praxisergebnisse gelten jeweils für den geprüften Build. |
 | **ESP32-S3 ohne Display**, integriert | 8 MB / 8 MB octal | `main`, `headless`; lokal gebaut, eigene Hardwareabnahme steht aus. |

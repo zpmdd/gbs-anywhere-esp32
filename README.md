@@ -12,13 +12,13 @@
 [![Status: experimental](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
 
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/images/project-cover-mobile.png">
-  <img src="docs/images/project-cover.png" alt="Native AMOLED control surface, rendered with synthetic demo data.">
+  <source media="(max-width: 640px)" srcset="docs/images/amoled175-home.png">
+  <img src="docs/images/amoled175-workflow.png" alt="Native AMOLED control surface, rendered with synthetic demo data.">
 </picture>
 
-[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 2.16** · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 1.75** · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
 
-`manes/amoled-216` · `sh firmware/integrated/tools/build-integrated.sh amoled216`
+[Waveshare ESP32-S3-Touch-AMOLED-1.75 · 466 × 466 · experimental](docs/AMOLED175.md) · `manes/amoled-175` · `sh firmware/integrated/tools/build-integrated.sh amoled175`
 
 [Integrated device builds](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 
@@ -108,6 +108,7 @@ of a new field test. [More screens, browser UI and image provenance →](docs/GA
 | Board / build | Display · flash / PSRAM | Source | Evidence |
 | --- | --- | --- | --- |
 | **Waveshare ESP32-S3-Touch-LCD-1.69** · integrated | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), `touchscreen` | Physical touch, recipe-follow cups in both directions, OTA and scale-state cycle. |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | 466 × 466 · 16 MB / 8 MB | [`amoled175`](docs/AMOLED175.md) | Experimental · simulator only |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.16** · integrated | 480 × 480 · 16 MB / 8 MB | [AMOLED branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216), `amoled216` | Earlier S3 builds have rotation/touch, PWR, battery and cup evidence; an earlier source revision passed an isolated S3 build regression. |
 | **ESP-Mosaico, ESP32-S31** · integrated | 480 × 480 · 16 MB / 16 MB | [S31 branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31), `mosaico` | `96c43cd7`: sleep/wake readiness and one real recipe-follow cup with acknowledged feedback. Earlier builds cover BLE temperature, rotation/touch and sound. Repeatability and endurance pending. |
 | **ESP32-S3, no display** · lightweight | 8 MB / 8 MB octal | `main`, root application | Feedback-port hardware evidence; exact-build limits apply. |

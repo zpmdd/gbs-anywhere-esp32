@@ -47,12 +47,16 @@ static struct {
     int first_row;
 } scene;
 
+#ifdef HUB_AMOLED_175
+enum { VIEW_X=238, VIEW_Y=98, VIEW_W=200, VIEW_H=160 };
+#else
 #ifdef HUB_AMOLED_216
 enum { VIEW_X=X, VIEW_Y=Y, SCALE=1 };
 #else
 enum { VIEW_X=120, VIEW_Y=43, SCALE=2 };
 #endif
 enum { VIEW_W=W/SCALE, VIEW_H=H/SCALE };
+#endif
 
 static inline uint16_t mix(uint16_t a,uint16_t b,unsigned alpha)
 {
@@ -75,7 +79,7 @@ static float falloff(int dx,int dy,int rx,int ry)
 static bool prepare(void)
 {
     if(scene.pixels) return true;
-    const size_t bytes=(W*H*2+PIXELS+(SCALE==1?0:VIEW_W*VIEW_H))*sizeof(uint16_t);
+    const size_t bytes=(W*H*2+PIXELS+(VIEW_W==(int)W?0:VIEW_W*VIEW_H))*sizeof(uint16_t);
 #ifdef ESP_PLATFORM
     if((uintptr_t)image_end-(uintptr_t)image_start!=PIXELS*2) return false;
     uint16_t *buf=heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
@@ -105,7 +109,7 @@ static bool prepare(void)
         scene.light[j*W+i]=(uint16_t)((r<<11)|(g<<5)|b);
     }
     scene.image=(lv_img_dsc_t){.header={.w=VIEW_W,.h=VIEW_H,.cf=LV_IMG_CF_TRUE_COLOR},
-        .data_size=VIEW_W*VIEW_H*2,.data=(const uint8_t *)(SCALE==1?scene.pixels:scene.art+PIXELS)};
+        .data_size=VIEW_W*VIEW_H*2,.data=(const uint8_t *)(VIEW_W==(int)W?scene.pixels:scene.art+PIXELS)};
     return true;
 }
 
@@ -364,7 +368,19 @@ void gbs_scene_close(void)
  * in RGB565 before handing a native-size strip to LVGL and the SPI driver. */
 static void compose_view(void)
 {
-#ifndef HUB_AMOLED_216
+#ifdef HUB_AMOLED_175
+    // Keep the original camera path. Filter 6 source pixels into 5 native pixels.
+    uint16_t *dst=scene.art+PIXELS;
+    for(int j=scene.first_row*VIEW_H/H;j<VIEW_H;j++) {
+        const uint16_t *row=scene.pixels+(j*6/5)*W;
+        unsigned fy=(j%5)*6+3;
+        for(int i=0;i<VIEW_W;i++) {
+            const uint16_t *a=row+i*6/5;
+            unsigned fx=(i%5)*6+3;
+            dst[j*VIEW_W+i]=mix(mix(a[0],a[1],fx),mix(a[W],a[W+1],fx),fy);
+        }
+    }
+#elif !defined(HUB_AMOLED_216)
     uint16_t *dst=scene.art+PIXELS;
     for(int j=scene.first_row/SCALE;j<VIEW_H;++j) {
         const uint16_t *row=scene.pixels+j*SCALE*W;
@@ -527,7 +543,7 @@ bool gbs_scene_step(uint32_t now)
     unsigned fps=slow?10:30;
     scene.next=scene.since+((ms*fps/1000+1)*1000+fps-1)/fps;
     compose_view();
-    lv_area_t area={VIEW_X,VIEW_Y+scene.first_row/SCALE,VIEW_X+VIEW_W-1,VIEW_Y+VIEW_H-1};
+    lv_area_t area={VIEW_X,VIEW_Y+scene.first_row*VIEW_H/H,VIEW_X+VIEW_W-1,VIEW_Y+VIEW_H-1};
     lv_obj_invalidate_area(scene.view,&area);
     return true;
 }

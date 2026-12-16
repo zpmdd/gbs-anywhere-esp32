@@ -25,13 +25,13 @@
 [![状态：实验性](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
 
 <picture>
-  <source media="(max-width: 640px)" srcset="docs/images/project-cover-mobile.png">
-  <img src="docs/images/project-cover.png" alt="AMOLED 原生控制界面，使用合成演示数据渲染。">
+  <source media="(max-width: 640px)" srcset="docs/images/amoled175-home.png">
+  <img src="docs/images/amoled175-workflow.png" alt="AMOLED 原生控制界面，使用合成演示数据渲染。">
 </picture>
 
-[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 2.16** · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 1.75** · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
 
-`manes/amoled-216` · `sh firmware/integrated/tools/build-integrated.sh amoled216`
+[Waveshare ESP32-S3-Touch-AMOLED-1.75 · 466 × 466 · experimental](docs/AMOLED175.md) · `manes/amoled-175` · `sh firmware/integrated/tools/build-integrated.sh amoled175`
 
 [Integrated device builds](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 
@@ -83,6 +83,7 @@
 | 板卡／构建 | 屏幕 · Flash／PSRAM | 源码位置 | 当前验证状态 |
 | --- | --- | --- | --- |
 | **Waveshare ESP32-S3-Touch-LCD-1.69** 集成版 | 240 × 280 · 16 MB／8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · `touchscreen` | 已有触摸、双向配方跟随实杯、OTA 和秤开／关状态验证。 |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | 466 × 466 · 16 MB / 8 MB | [`amoled175`](docs/AMOLED175.md) | Experimental · simulator only |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.16** 集成版 | 480 × 480 · 16 MB／8 MB | AMOLED 分支 · `amoled216` | 已有旋转与触摸、PWR 开关机、电量保留和实杯验证；最新显示修正版仍待跨杯实测。 |
 | **ESP32-S3 无屏轻量版** | 8 MB／8 MB octal | `main` · 根目录应用 | 已有反馈移植版本的实机证据，须区分具体构建。 |
 | **ESP32-S3 无屏集成版** | 8 MB／8 MB octal | `main` · `headless` | 本地构建检查通过，独立板卡实测待完成。 |

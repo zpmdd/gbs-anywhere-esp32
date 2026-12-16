@@ -57,6 +57,10 @@ jobs:
             cmake -S integrated/simulator -B build-simulator-amoled -DCMAKE_BUILD_TYPE=Debug -DHUB_AMOLED_216=ON &&
             cmake --build build-simulator-amoled -j 2 &&
             ctest --test-dir build-simulator-amoled --output-on-failure &&
+            cmake -S integrated/simulator -B build-simulator-round -DCMAKE_BUILD_TYPE=Debug -DHUB_AMOLED_175=ON &&
+            cmake --build build-simulator-round -j 2 &&
+            ctest --test-dir build-simulator-round --output-on-failure &&
+            sh tools/build-integrated.sh amoled175 &&
             sh tools/build-integrated.sh touchscreen &&
             sh tools/build-integrated.sh headless &&
             sh tools/build-integrated.sh amoled216

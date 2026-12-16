@@ -1,4 +1,7 @@
 #include "gbs_display.h"
+#ifdef HUB_AMOLED_175
+#include "gbs_round.h"
+#endif
 #include "gbs_ui.h"
 #include "gbs_hub_client.h"
 #include "gbs_smart_steam.h"
@@ -55,6 +58,10 @@ static esp_lcd_panel_io_handle_t lcd_io, touch_io;
 static esp_lcd_touch_handle_t touch;
 static lv_disp_drv_t display;
 // Reserve DMA buffers before networking fragments internal RAM.
+#ifdef HUB_AMOLED_175
+_Static_assert(WIDTH==(int)GBS_ROUND_SIZE && HEIGHT==WIDTH && sizeof(lv_color_t)==2,"round RGB565 tiles");
+static DMA_ATTR uint16_t rotated[WIDTH*ROWS];
+#endif
 static DMA_ATTR lv_color_t buffer1[WIDTH*ROWS];
 #if !defined(HUB_AMOLED_216) || defined(HUB_MOSAICO)
 static DMA_ATTR lv_color_t buffer2[WIDTH*ROWS];
@@ -267,7 +274,15 @@ static void flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *colo
 #ifdef HUB_EQUIPMENT_SCENE
     if(drawing_motion && lv_disp_flush_is_last(driver)) atomic_store(&pending_motion,1);
 #endif
+#ifdef HUB_AMOLED_175
+    gbs_orientation_t orientation=gbs_board_amoled216_orientation();
+    gbs_round_tile_t tile={area->x1,area->y1,area->x2-area->x1+1,area->y2-area->y1+1};
+    tile=gbs_round_rotate(tile,orientation,(const uint16_t *)colors,rotated);
+    const void *pixels=orientation==GBS_ORIENTATION_USB_RIGHT?(void *)colors:(void *)rotated;
+    esp_err_t err=esp_lcd_panel_draw_bitmap(panel,tile.x,tile.y,tile.x+tile.w,tile.y+tile.h,pixels);
+#else
     esp_err_t err=esp_lcd_panel_draw_bitmap(panel,area->x1,area->y1,area->x2+1,area->y2+1,colors);
+#endif
     if(err!=ESP_OK) {
 #ifdef HUB_EQUIPMENT_SCENE
         atomic_store(&pending_motion,0);
@@ -764,7 +779,11 @@ esp_err_t gbs_display_start(gbs_display_state_fn state,gbs_display_mode_fn mode)
         ret=ESP_ERR_NO_MEM; goto failed;
     }
 #ifdef HUB_AMOLED_216
+#ifdef HUB_AMOLED_175
+    ESP_LOGI(TAG,"Round CO5300 466x466 and CST9217 ready");
+#else
     ESP_LOGI(TAG,"CO5300 480x480 and CST9220 ready; display task started");
+#endif
 #else
     ESP_LOGI(TAG,"ST7789 240x280 and CST816 ready; display task started");
 #endif

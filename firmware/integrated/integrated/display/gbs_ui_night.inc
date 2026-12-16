@@ -1,12 +1,18 @@
-/* Native 480 x 480 layout. The shared AMOLED code still supplies every status,
+/* Native square and round layouts. The shared AMOLED code still supplies every status,
  * action, freshness decision, flow node and selected or pending preset. */
 static lv_obj_t *spacing_line;
+
+#ifdef HUB_AMOLED_175
+enum { TITLE_X=51, TITLE_Y=130, PATH_X=39, PATH_Y=157, PATH_WIDTH=196 };
+#else
+enum { TITLE_X=29, TITLE_Y=112, PATH_X=30, PATH_Y=141, PATH_WIDTH=207 };
+#endif
 
 static void night_header(void)
 {
     lv_obj_t *scr=lv_scr_act();
-    amoled_field(F_GLANCE_STAGE,29,112,204,&gbs_font_28_semibold,TEXT);
-    amoled_field(F_GLANCE_PATH,30,141,207,&gbs_font_16,MUTED);
+    amoled_field(F_GLANCE_STAGE,TITLE_X,TITLE_Y,204,&gbs_font_28_semibold,TEXT);
+    amoled_field(F_GLANCE_PATH,PATH_X,PATH_Y,PATH_WIDTH,&gbs_font_16,MUTED);
     lv_obj_set_style_text_letter_space(ui.fields[F_GLANCE_STAGE],-1,0);
     lv_label_set_long_mode(ui.fields[F_GLANCE_STAGE],LV_LABEL_LONG_CLIP);
     amoled_field(F_GLANCE_VALUE,27,211,202,&gbs_number_56,TEXT);
@@ -23,8 +29,12 @@ static void night_header(void)
     am_separator=box(scr,136,164,1,26,LINE);
     ui.phase_icon=icon(scr,GBS_ICON_FLOW_CLOCK,30,203,24,MUTED);
     am_phase_question=amoled_text(scr,"?",30,223,27,&gbs_font_23_semibold,WARN);
-    am_detail=icon(scr,GBS_ICON_FLOW_CHEVRON_RIGHT,210,94,17,MUTED);
+    am_detail=icon(scr,GBS_ICON_FLOW_CHEVRON_RIGHT,210,TITLE_Y-18,17,MUTED);
+#ifdef HUB_AMOLED_175
+    amoled_hit(24,105,418,213,GBS_PAGE_LINK);
+#else
     amoled_hit(24,77,432,239,GBS_PAGE_LINK);
+#endif
 }
 
 static int night_width(const char *s,const lv_font_t *font,int spacing)
@@ -64,18 +74,22 @@ static void night_glance(gbs_ui_stage_t stage,const char *title,const char *subt
     uint32_t accent=detail || closing || question ? (color==RED?RED:WARN) : color;
     const lv_font_t *heading=&gbs_font_28_semibold;
     refresh_font(ui.fields[F_GLANCE_STAGE],heading,0);
-    lv_obj_set_y(ui.fields[F_GLANCE_STAGE],amoled_text_y(heading,112));
+    lv_obj_set_y(ui.fields[F_GLANCE_STAGE],amoled_text_y(heading,TITLE_Y));
     set(F_GLANCE_STAGE,title);
     refresh_color(ui.fields[F_GLANCE_STAGE],LV_STYLE_TEXT_COLOR,
         lv_color_hex(detail||closing||question||(recovery&&!manual)?accent:TEXT),0);
-    lv_obj_set_x(am_detail,32+night_width(title,heading,-1));
+    lv_obj_set_x(am_detail,TITLE_X+3+night_width(title,heading,-1));
     refresh_color(am_detail,LV_STYLE_IMG_RECOLOR,lv_color_hex(detail?accent:MUTED),0);
 
     if((pair||single) && !(ui.bridge.capped_feedback_seconds>0)) subtitle="实测";
-    const lv_font_t *small=night_width(subtitle,&gbs_font_16,0)>207?&gbs_font_15:&gbs_font_16;
+    const lv_font_t *small=night_width(subtitle,&gbs_font_16,0)>PATH_WIDTH?&gbs_font_15:&gbs_font_16;
+#ifdef HUB_AMOLED_175
+    int gap=night_width(subtitle,small,0)>PATH_WIDTH?-1:0;
+    refresh_num(ui.fields[F_GLANCE_PATH],LV_STYLE_TEXT_LETTER_SPACE,gap,0);
+#endif
     set(F_GLANCE_PATH,subtitle);
     refresh_font(ui.fields[F_GLANCE_PATH],small,0);
-    lv_obj_set_y(ui.fields[F_GLANCE_PATH],amoled_text_y(small,141));
+    lv_obj_set_y(ui.fields[F_GLANCE_PATH],amoled_text_y(small,PATH_Y));
     refresh_color(ui.fields[F_GLANCE_PATH],LV_STYLE_TEXT_COLOR,lv_color_hex(detail?accent:MUTED),0);
 
     const lv_font_t *digits=&gbs_number_56;

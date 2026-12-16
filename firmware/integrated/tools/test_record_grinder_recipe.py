@@ -91,7 +91,7 @@ def main():
             assert read(base, 'synthetic', path)['status'] == 302
             assert Hub.calls[-1] == ('GET', path) and len(Hub.calls) == len(FIELDS) + 1
             Hub.redirect = False
-            for model in ('lamabuddy-esp32s3-amoled216', 'lamabuddy-esp32s31-mosaico'):
+            for model in ('lamabuddy-esp32s3-amoled175', 'lamabuddy-esp32s3-amoled216', 'lamabuddy-esp32s31-mosaico'):
                 Hub.model = model
                 Hub.calls = []
                 capture = record(base, 'synthetic', Path(temp) / model, 1)

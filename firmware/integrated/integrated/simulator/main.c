@@ -11,7 +11,10 @@
 #include <string.h>
 #include <time.h>
 
-#ifdef HUB_AMOLED_216
+#ifdef HUB_AMOLED_175
+#include "gbs_round.h"
+enum { WIDTH=GBS_ROUND_SIZE, HEIGHT=GBS_ROUND_SIZE, SCALE=2 };
+#elif defined(HUB_AMOLED_216)
 enum { WIDTH = 480, HEIGHT = 480, SCALE = 2 };
 #else
 enum { WIDTH = 240, HEIGHT = 280, SCALE = 3 };
@@ -42,8 +45,12 @@ static void flush(lv_disp_drv_t *driver, const lv_area_t *area, lv_color_t *colo
 {
     ++flush_count;
     for (int y = area->y1; y <= area->y2; ++y)
-        for (int x = area->x1; x <= area->x2; ++x)
+        for (int x = area->x1; x <= area->x2; ++x) {
             pixels[y * WIDTH + x] = lv_color_to32(*colors++);
+#ifdef HUB_AMOLED_175
+            if (!gbs_round_inside(x,y)) pixels[y * WIDTH + x]=0xff000000;
+#endif
+        }
     if (lv_disp_flush_is_last(driver)) {
         SDL_UpdateTexture(texture, NULL, pixels, WIDTH * sizeof(uint32_t));
         SDL_RenderCopy(renderer, texture, NULL, NULL); SDL_RenderPresent(renderer);
@@ -59,6 +66,12 @@ static void read_pointer(lv_indev_drv_t *driver, lv_indev_data_t *data)
 
 static void pointer_event(int x, int y, bool down)
 {
+#ifdef HUB_AMOLED_175
+    if(!gbs_round_inside(x,y)) {
+        if(!pressed) return;
+        down=false; x=pointer.x; y=pointer.y;
+    }
+#endif
     if(!down&&pressed&&(pointer.x!=x||pointer.y!=y)) {
         pointer.x=x; pointer.y=y;
         lv_indev_read_timer_cb(input.read_timer);
@@ -2063,6 +2076,69 @@ static void approved_review(const char *directory)
 }
 #endif
 
+#ifdef HUB_AMOLED_175
+static void round_review(const char *directory)
+{
+    static const struct { int x,y; gbs_ui_page_t page; } hits[]={
+        {100,80,GBS_PAGE_LINK},{150,56,GBS_PAGE_MACHINE},{205,42,GBS_PAGE_CONNECTIONS},
+        {261,42,GBS_PAGE_SCALE},{315,56,GBS_PAGE_DEVICE_BATTERY},{366,80,GBS_PAGE_SETTINGS},
+        {100,165,GBS_PAGE_LINK},{171,407,GBS_PAGE_COFFEE},{295,407,GBS_PAGE_STEAM}
+    };
+    unsigned before=requests;
+    gbs_ui_set_scale_refresh(scale_read);
+    machine.smart_steam_available=true;
+    gbs_ui_set_machine(&machine);
+    paint(); visible_labels(lv_scr_act());
+    tap(1,1); assert(gbs_ui_page()==GBS_PAGE_HOME);
+    for(unsigned i=0;i<sizeof(hits)/sizeof(hits[0]);++i) {
+        tap(hits[i].x,hits[i].y); assert(gbs_ui_page()==hits[i].page); paint();
+        if(i<7) tap(89,88); else tap(85,135);
+        assert(gbs_ui_page()==GBS_PAGE_HOME);
+    }
+    tap(366,80); tap(130,300); assert(gbs_ui_page()==GBS_PAGE_DISPLAY);
+    tap(132,147); assert(gbs_ui_page()==GBS_PAGE_BRIGHTNESS);
+    gbs_ui_show(GBS_PAGE_SMART_STEAM);
+    tap(371,153); assert(machine.smart_steam.enabled);
+    tap(371,153); assert(!machine.smart_steam.enabled);
+    gbs_ui_tick(13000);
+    gbs_ui_show(GBS_PAGE_HOME);
+    pointer_event(359,349,true);
+    for(unsigned i=0;i<8;++i){lv_tick_inc(100);lv_timer_handler();}
+    pointer_event(359,349,false);
+    assert(gbs_ui_page()==GBS_PAGE_VARIABLE_WEIGHT && requests==before && !pending);
+    paint();
+    lv_obj_t *draft=find_text(lv_scr_act(),"40");
+    assert(draft && lv_obj_get_height(draft)<=lv_obj_get_style_text_font(draft,0)->line_height);
+    gbs_ui_show(GBS_PAGE_HOME);
+    const int grams[]={20,30,36,40};
+    for(int i=0;i<4;i++) {
+        tap(107+84*i,349);
+        assert(requests==before+1 && pending && command==GBS_ACTION_WEIGHT && requested==grams[i]);
+        finish_requested(); before=requests;
+    }
+    gbs_ui_init(submit,NULL); scene(1);
+    gbs_ui_set_reader(read_data); gbs_ui_set_schedule_submit(submit_schedule);
+    machine.smart_steam_available=machine.smart_steam.enabled=true;
+    for(unsigned phase=GBS_STEAM_CLOCK;phase<=GBS_STEAM_STORAGE;++phase) {
+        machine.smart_steam.phase=(gbs_steam_phase_t)phase;
+        gbs_ui_set_machine(&machine);paint();
+    }
+    machine.smart_steam.phase=GBS_STEAM_READY;
+    machine.smart_steam.target=true;gbs_ui_set_machine(&machine);
+    for(int page=0;page<GBS_PAGE_COUNT;page++) {
+        char name[32]; snprintf(name,sizeof(name),"page-%02d",page);
+        gbs_ui_show(page); paint();
+        if(page==GBS_PAGE_COFFEE || page==GBS_PAGE_VARIABLE_WEIGHT) {
+            lv_obj_t *value=find_text(lv_scr_act(),page==GBS_PAGE_COFFEE?"93":"40");
+            assert(value && lv_obj_get_height(value)<=lv_obj_get_style_text_font(value,0)->line_height);
+        }
+        if(directory)save_screen(directory,name);
+    }
+    assert(before==requests);
+    puts("Round navigation, steam switch, long press, presets and page glyphs passed");
+}
+#endif
+
 int main(int argc,char **argv)
 {
     bool review=argc>2&&!strcmp(argv[1],"--review");
@@ -2087,6 +2163,10 @@ int main(int argc,char **argv)
         if(workflow) {workflow_review(argv[2]);SDL_Quit();return 0;}
 #endif
 #ifdef HUB_AMOLED_216
+#ifdef HUB_AMOLED_175
+        round_review(argc>2?argv[2]:NULL);
+        SDL_Quit(); return 0;
+#endif
         if(approved) approved_review(argv[2]); else if(review) visual_review(argv[2]); else if(WIDTH==480) amoled_self_test(argc>2?argv[2]:NULL); else legacy_self_test(NULL);
 #else
         legacy_self_test(argc>2?argv[2]:NULL);

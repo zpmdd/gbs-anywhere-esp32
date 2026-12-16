@@ -10,6 +10,11 @@
 #define LAMABUDDY_FIRMWARE_VERSION "0.3.0-lcd4b-dev.1"
 #define LAMABUDDY_MDNS_HOSTNAME "lamabuddy-lcd4b"
 #define LAMABUDDY_MDNS_INSTANCE "LamaBuddy LCD 4B"
+#elif defined(HUB_AMOLED_175)
+#define LAMABUDDY_DEVICE_MODEL "lamabuddy-esp32s3-amoled175"
+#define LAMABUDDY_FIRMWARE_VERSION "0.3.0-amoled175-dev.1"
+#define LAMABUDDY_MDNS_HOSTNAME "lamabuddy-amoled175"
+#define LAMABUDDY_MDNS_INSTANCE "LamaBuddy AMOLED 1.75"
 #elif defined(HUB_AMOLED_216)
 #define LAMABUDDY_DEVICE_MODEL "lamabuddy-esp32s3-amoled216"
 #define LAMABUDDY_FIRMWARE_VERSION "0.3.0-amoled216-dev.1"

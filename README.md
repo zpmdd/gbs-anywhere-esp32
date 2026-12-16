@@ -16,7 +16,11 @@
   <img src="docs/images/project-cover.png" alt="Native AMOLED control surface, rendered with synthetic demo data.">
 </picture>
 
-**ESP32-S3 · Headless** · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+**[Download USB installer ZIP](https://github.com/zpmdd/gbs-anywhere-esp32/archive/refs/heads/manes/web-installer.zip)** · [Installation guide](docs/WEB_INSTALLER.md) · [Web installer branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/web-installer)
+
+Six integrated builds, one Chinese setup wizard. Use the hosted link supplied by your operator or run the package locally with Python 3.9+ and desktop Chrome or Edge. Firmware and USB tools are included.
+
+[S3 N8R8](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 1.75](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-175) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) · [LCD 4B](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md)
 
 `main` · `sh firmware/integrated/tools/build-integrated.sh headless`
 
@@ -42,7 +46,7 @@ Build `96c43cd7` passed one physical sleep/wake and recipe-follow cup with
 acknowledged feedback. See the [field evidence](docs/MOSAICO.md#wake-readiness-on-the-home-screen)
 and [recovery screens](docs/GALLERY.md#s31-wake-recovery--480--480).
 
-**Cloud reminder (2026-11-06, source only):** an explicit request to accept the
+**Cloud reminder (2026-11-06)** an explicit request to accept the
 provider's updated policy now shows a precise official-app reminder on AMOLED.
 Other access failures retain the existing troubleshooting hint. See
 [detection and validation limits](docs/MOSAICO.md#official-app-check-after-cloud-access-rejection).
@@ -66,6 +70,8 @@ client for a grinder; an installed S31 needs no firmware update for this desktop
 
 ## A cup, from grind to feedback
 
+This example uses the Connected Scale and recipe following. Without a scale, time-only feedback still requires the matching target for that job.
+
 | Step | What happens |
 | --- | --- |
 | **1 · Grind** | The ESP accepts a fresh GbS task from the paired grinder. |
@@ -82,7 +88,7 @@ The lightweight build handles feedback without recipe or machine controls.
 | --- | --- |
 | **Grinder linkage** | Fresh-task detection, measured shot feedback, monitor/active modes, reconnect diagnostics and a persistent no-replay journal. |
 | **Coffee controls** | Quick beverage weights, coffee temperature, steam levels, Brew-by-Weight doses/mode, prebrew, power and smart standby on the integrated profile. |
-| **S31 smart steam** | Optional Beijing-time startup selection: steam off 07:00-12:00, on 14:00-20:00, with manual priority and visible readback. See [behavior and validation limits](docs/MOSAICO.md#smart-steam-at-startup). |
+| **S31 smart steam** | Optional startup policy with two configurable windows, a UTC offset and manual priority. See [behavior and validation limits](docs/MOSAICO.md#smart-steam-at-startup). |
 | **Recipe following** | Target selection from the current grind's recipe, manual cancellation and distinct pending, completed and unknown outcomes. |
 | **Native interface** | LVGL screens, large numerals, color plus icons, cup details, coffee history and existing-schedule editing. |
 | **AMOLED battery sessions** | Scale battery inside one icon, separate device battery, retained history across shutdown, warm-up estimates, optional rotation, physical buttons and audible milestones. |
@@ -108,7 +114,9 @@ of a new field test. [More screens, browser UI and image provenance →](docs/GA
 | Board / build | Display · flash / PSRAM | Source | Evidence |
 | --- | --- | --- | --- |
 | **Waveshare ESP32-S3-Touch-LCD-1.69** · integrated | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), `touchscreen` | Physical touch, recipe-follow cups in both directions, OTA and scale-state cycle. |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | 466 × 466 · 16 MB / 8 MB | [`manes/amoled-175`](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/amoled-175/docs/AMOLED175.md) · `amoled175` | Round display, simulator checks only. |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.16** · integrated | 480 × 480 · 16 MB / 8 MB | [AMOLED branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216), `amoled216` | Earlier S3 builds have rotation/touch, PWR, battery and cup evidence; an earlier source revision passed an isolated S3 build regression. |
+| **Waveshare ESP32-S3-Touch-LCD-4B** | 480 × 480 · 16 MB / 8 MB | [`main`](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md) · `lcd4b` | Experimental RGB panel. Earlier feedback reported, black-screen issue open. |
 | **ESP-Mosaico, ESP32-S31** · integrated | 480 × 480 · 16 MB / 16 MB | [S31 branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31), `mosaico` | `96c43cd7`: sleep/wake readiness and one real recipe-follow cup with acknowledged feedback. Earlier builds cover BLE temperature, rotation/touch and sound. Repeatability and endurance pending. |
 | **ESP32-S3, no display** · lightweight | 8 MB / 8 MB octal | `main`, root application | Feedback-port hardware evidence; exact-build limits apply. |
 | **ESP32-S3, no display** · integrated | 8 MB / 8 MB octal | `main`, `headless` | Local build checks; dedicated physical acceptance pending. |
@@ -129,12 +137,10 @@ Board images are not interchangeable. See the
 
 ## Getting started
 
-1. **Choose a profile** in the compatibility matrix and install its ESP-IDF toolchain.
-2. **Pair once** with the upstream desktop's supported E65/E80 flow, save the
-   integration and export the private configuration.
-3. **Stop the previous client.** One grinder identity must have one active owner.
-4. **Build and provision** using the matching guide. Fresh imports start in monitor mode.
-5. **Wait for readiness**, then test a new cup and verify the target before brewing.
+1. Extract the ZIP. Start `start-installer.cmd` on Windows or `start-installer.command` on macOS. In a terminal use `python3 installer/serve.py` (Windows `py -3 installer/serve.py`) from the extracted directory.
+2. Open [the local installer](http://127.0.0.1:8765/) in Chrome or Edge. Back up first, check the exact model and connect a single board. USB cannot distinguish S3 panels. Existing users can skip flashing.
+3. Install, restart normally and reconnect to verify the running version. Configure Wi-Fi, account, machine, optional scale, grinder pairing, logs, steam and audio where supported. The integrated wizard can pair directly.
+4. Stop other GbS clients before pairing. Match the code and respect the quiet timer. Verify the first fresh target before brewing. See [USB recovery and limits](docs/WEB_INSTALLER.md).
 
 | Your goal | Start here |
 | --- | --- |
@@ -148,7 +154,7 @@ Board images are not interchangeable. See the
 For the integrated LCD build, from a clone with ESP-IDF **5.5.4** installed:
 
 ```sh
-git clone https://github.com/zpmdd/gbs-anywhere-esp32.git
+git clone --branch manes/lcd-169 https://github.com/zpmdd/gbs-anywhere-esp32.git
 cd gbs-anywhere-esp32
 . "$HOME/esp/esp-idf/export.sh"
 cd firmware/integrated
@@ -169,11 +175,12 @@ for its pinned SDK revision and board-specific partition layout.
 | Surface | Available languages |
 | --- | --- |
 | **Project overview** | [English](README.md), [简体中文](README.zh-CN.md), [Deutsch](README.de.md) |
+| **USB installer and setup wizard** | Simplified Chinese, including USB diagnostics. |
 | **Lightweight browser status UI** | English, Deutsch, Français, Italiano, 日本語, 한국어, 简体中文, 繁體中文 |
 | **Native LCD / AMOLED UI** | Chinese labels in the current implementation. The eight browser translations do not apply to the native screens. |
 | **Technical guides** | English; contributions and translation corrections are welcome. |
 
-The browser follows your preferred language, remembers manual selection and
+The lightweight status page follows your preferred language, remembers manual selection and
 ships translations inside the firmware. No translation service is needed.
 
 ## Validation, limits and contributing

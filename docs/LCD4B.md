@@ -1,6 +1,13 @@
 # Waveshare ESP32-S3-Touch-LCD-4B
 
-Experimental build profile; not hardware accepted or enabled in the installer.
+Select **LCD-4B** in the [USB installer](WEB_INSTALLER.md). Use the
+ESP32-S3 USB data port (connector 10). The following build command targets
+`main`. The default headless build is incompatible with this screen.
+An earlier user installation completed setup and grinder feedback. A later
+report of a display going dark after power-on is still open. Use USB diagnostics
+to capture an event before changing the configuration. This revision fixes a
+build dependency on a font declaration. It retains the fixed RGB layout and
+has no new field acceptance.
 Do not flash the AMOLED 2.16 image onto this board.
 
 ```sh

@@ -1,4 +1,7 @@
 #include "gbs_device_policy.h"
+#ifdef HUB_AMOLED_175
+#include "gbs_round.h"
+#endif
 #include <math.h>
 #include <string.h>
 
@@ -48,12 +51,20 @@ uint8_t gbs_device_panel_madctl(gbs_orientation_t orientation)
 bool gbs_device_map_touch(gbs_orientation_t orientation, uint16_t x, uint16_t y,
     uint16_t *screen_x, uint16_t *screen_y)
 {
-    if (x >= 480 || y >= 480 || !screen_x || !screen_y) return false;
+#ifdef HUB_AMOLED_175
+    enum { edge=GBS_ROUND_SIZE };
+    if (!screen_x || !screen_y || !gbs_round_inside(x,y)) return false;
+    // Waveshare's unrotated CST9217 BSP mirrors both axes.
+    x=edge-1-x; y=edge-1-y;
+#else
+    enum { edge=480 };
+    if (x >= edge || y >= edge || !screen_x || !screen_y) return false;
+#endif
     switch (orientation) {
     case GBS_ORIENTATION_USB_RIGHT: *screen_x=x; *screen_y=y; break;
-    case GBS_ORIENTATION_USB_BOTTOM: *screen_x=479-y; *screen_y=x; break;
-    case GBS_ORIENTATION_USB_LEFT: *screen_x=479-x; *screen_y=479-y; break;
-    case GBS_ORIENTATION_USB_TOP: *screen_x=y; *screen_y=479-x; break;
+    case GBS_ORIENTATION_USB_BOTTOM: *screen_x=edge-1-y; *screen_y=x; break;
+    case GBS_ORIENTATION_USB_LEFT: *screen_x=edge-1-x; *screen_y=edge-1-y; break;
+    case GBS_ORIENTATION_USB_TOP: *screen_x=y; *screen_y=edge-1-x; break;
     default: return false;
     }
     return true;

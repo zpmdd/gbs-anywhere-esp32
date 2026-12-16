@@ -5,6 +5,7 @@
 #ifndef GBS_WORKER_TEST
 #include "hub_touchscreen.h"
 #include "hub_ble.h"
+#include "hub_shot_log.h"
 #include "hub_state_keeper.h"
 #include "hub_wifi.h"
 #endif
@@ -434,6 +435,9 @@ static void restore_ledger(esp_err_t read_error, size_t size)
 static void finish_job(const char *outcome)
 {
     gbs_recipe_follow_cancel();
+#if defined(HUB_GRINDER) && !defined(GBS_WORKER_TEST)
+    hub_shot_job_end(!strcmp(outcome, "success"));
+#endif
     // Retain display evidence across a result and acknowledgement in one worker tick.
     snprintf(last_job_uuid, sizeof(last_job_uuid), "%s", current.uuid);
     last_result = pending && !canceled && answer.usable ? answer : (gbs_coffee_t){0};
@@ -686,6 +690,9 @@ static void jobs_tick(void)
     if (save_ledger(false)) {
         have_job = true; pending = accepted = ongoing_missing = invalid_coffee = false; issue[0] = 0;
         job_accepts = 0; job_last_accept_ms = 0; result_observed_ms = 0;
+#if defined(HUB_GRINDER) && !defined(GBS_WORKER_TEST)
+        hub_shot_job();
+#endif
         job_deadline_us = esp_timer_get_time() + 180000000LL;
         gbs_recipe_follow_begin(current.uuid, hub_features_feedback_mode() == HUB_FEEDBACK_TIME && current.target_grams <= 0);
         if (take_job() && atomic_load(&desired_active)) {
@@ -714,6 +721,9 @@ static void coffee_tick(void)
     if (hub_features_feedback_mode() != HUB_FEEDBACK_OFF &&
         gbs_coffee_feedback(&coffee, time_only, target, &feedback) && gbs_new_coffee(&feedback, ledger.watermark_ms)) {
         invalid_coffee = false;
+#if defined(HUB_GRINDER) && !defined(GBS_WORKER_TEST)
+        hub_shot_result(feedback.duration_ms, feedback.mass_mg, feedback.recipe_mass);
+#endif
         prepare_answer(&feedback, false);
         send_answer();
     } else if (coffee.time_ms > ledger.watermark_ms) {

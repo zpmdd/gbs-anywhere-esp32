@@ -1,4 +1,4 @@
-/* A single workflow drives both panel sizes. Keep hardware controls board-specific. */
+/* A single workflow drives all panel sizes. Keep hardware controls board-specific. */
 #include <time.h>
 /* The RGB565 surface uses the nearest representable shade to the approved #20271e. */
 #ifndef HUB_AMOLED_216
@@ -12,9 +12,15 @@ LV_FONT_DECLARE(gbs_lcd_14)
 #else
 enum { COMPACT=0 };
 #ifdef HUB_EQUIPMENT_SCENE
+#ifdef HUB_AMOLED_175
+enum { AM_OFFLINE=0x718197, AM_ERROR=0xf08f83, AM_FUTURE=0x91a8c8,
+       NODE_Y=279, NODE_SIZE=26, RING_SIZE=30, NODE_LABEL=313,
+       KEYS_Y=321, KEY_HEIGHT=56, FACE_Y=4, FACE_HEIGHT=48, KEY_BASE=34, KEY_INK=BG };
+#else
 enum { AM_OFFLINE=0x718197, AM_ERROR=0xf08f83, AM_FUTURE=0x91a8c8,
        NODE_Y=277, NODE_SIZE=26, RING_SIZE=30, NODE_LABEL=310,
        KEYS_Y=318, KEY_HEIGHT=68, FACE_Y=6, FACE_HEIGHT=56, KEY_BASE=39, KEY_INK=BG };
+#endif
 static lv_obj_t *am_lines[4], *am_measure[4], *am_separator;
 #else
 enum { AM_OFFLINE=0x858c86, AM_ERROR=0xf08f83, AM_FUTURE=0xb9b7ba,
@@ -89,9 +95,36 @@ static lv_obj_t *amoled_field(unsigned id,int x,int baseline,int width,const lv_
     return ui.fields[id]=amoled_text(lv_scr_act(),"",x,baseline,width,font,color);
 }
 #ifdef HUB_AMOLED_216
+#ifdef HUB_AMOLED_175
+static void round_status(void)
+{
+    lv_obj_t *screen=lv_scr_act();
+    ui.grinder_icon=icon(screen,GBS_ICON_FLOW_GRINDER,81,61,38,AM_OFFLINE);
+    am_machine=icon(screen,GBS_ICON_FLOW_MACHINE,131,37,38,AM_OFFLINE);
+    am_ble=icon(screen,GBS_ICON_FLOW_BLUETOOTH,162,36,13,AM_OFFLINE);
+    ui.cloud_icon=icon(screen,GBS_ICON_FLOW_CLOUD,186,23,38,AM_OFFLINE);
+    ui.scale_shape=icon(screen,GBS_ICON_FLOW_SCALE,238,19,46,AM_OFFLINE);
+    centered(amoled_field(F_SCALE,238,48,46,&gbs_battery_13,AM_OFFLINE));
+    ui.battery_shape=icon(screen,GBS_ICON_FLOW_BATTERY,291,32,48,AM_OFFLINE);
+    centered(amoled_field(F_BATTERY,293,56,40,&gbs_battery_13,AM_OFFLINE));
+    ui.battery_charging=label(screen,LV_SYMBOL_CHARGE,335,42,12,&lv_font_montserrat_14,GREEN);
+    icon(screen,GBS_ICON_FLOW_SETTINGS,347,61,38,MUTED);
+    static const int keys[][3]={{100,80,GBS_PAGE_LINK},{150,56,GBS_PAGE_MACHINE},
+        {205,42,GBS_PAGE_CONNECTIONS},{261,42,GBS_PAGE_SCALE},{315,56,GBS_PAGE_DEVICE_BATTERY},
+        {366,80,GBS_PAGE_SETTINGS}};
+    for(unsigned i=0;i<6;i++) {
+        lv_obj_t *b=amoled_hit(keys[i][0]-25,keys[i][1]-24,50,48,keys[i][2]);
+        if(i==3) am_scale_hit=b;
+    }
+}
+#endif
+
 static void amoled_top(void)
 {
     am_top=true;
+#ifdef HUB_AMOLED_175
+    if(ui.page==GBS_PAGE_HOME) { round_status(); return; }
+#endif
     ui.grinder_icon=icon(lv_scr_act(),GBS_ICON_FLOW_GRINDER,36,23,48,AM_OFFLINE);
     am_machine=icon(lv_scr_act(),GBS_ICON_FLOW_MACHINE,108,23,48,AM_OFFLINE);
     am_ble=icon(lv_scr_act(),GBS_ICON_FLOW_BLUETOOTH,147,22,15,AM_OFFLINE);
@@ -115,6 +148,11 @@ static void amoled_top(void)
 #ifndef HUB_AMOLED_216
 #include "gbs_ui_compact.inc"
 #else
+#ifdef HUB_AMOLED_175
+enum { FLOW_X=69, FLOW_STEP=82, KEY_X=68, KEY_STEP=84, KEY_WIDTH=78 };
+#else
+enum { FLOW_X=58, FLOW_STEP=91, KEY_X=24, KEY_STEP=110, KEY_WIDTH=102 };
+#endif
 static void amoled_home(void)
 {
     ui.native_layout=true;
@@ -122,20 +160,20 @@ static void amoled_home(void)
     const char *names[]={"磨粉","配方","设定","结果","回传"};
     for(unsigned i=0;i<4;++i) {
 #ifdef HUB_EQUIPMENT_SCENE
-        lv_obj_t *line=am_lines[i]=box(lv_scr_act(),72+91*i,NODE_Y-1,63,2,LINE);
+        lv_obj_t *line=am_lines[i]=box(lv_scr_act(),FLOW_X+14+FLOW_STEP*i,NODE_Y-1,FLOW_STEP-28,2,LINE);
 #else
         lv_obj_t *line=box(lv_scr_act(),76+91*i,122,55,3,AM_FUTURE);
 #endif
         lv_obj_set_style_radius(line,0,0);
     }
     for(unsigned i=0;i<GBS_FLOW_COUNT;++i) {
-        am_nodes[i]=box(lv_scr_act(),58+91*i-NODE_SIZE/2,NODE_Y-NODE_SIZE/2,NODE_SIZE,NODE_SIZE,BG);
+        am_nodes[i]=box(lv_scr_act(),FLOW_X+FLOW_STEP*i-NODE_SIZE/2,NODE_Y-NODE_SIZE/2,NODE_SIZE,NODE_SIZE,BG);
         lv_obj_set_style_radius(am_nodes[i],LV_RADIUS_CIRCLE,0);
-        am_node_rings[i]=icon(lv_scr_act(),GBS_ICON_FLOW_NODE_RING,58+91*i-RING_SIZE/2,NODE_Y-RING_SIZE/2,RING_SIZE,AM_FUTURE);
-        am_node_icons[i]=icon(lv_scr_act(),GBS_ICON_FLOW_CLOCK,48+91*i,NODE_Y-10,20,AM_FUTURE);
-        am_node_questions[i]=amoled_text(lv_scr_act(),"?",40+91*i,NODE_Y+6,36,&gbs_font_16_semibold,WARN);
+        am_node_rings[i]=icon(lv_scr_act(),GBS_ICON_FLOW_NODE_RING,FLOW_X+FLOW_STEP*i-RING_SIZE/2,NODE_Y-RING_SIZE/2,RING_SIZE,AM_FUTURE);
+        am_node_icons[i]=icon(lv_scr_act(),GBS_ICON_FLOW_CLOCK,FLOW_X+FLOW_STEP*i-10,NODE_Y-10,20,AM_FUTURE);
+        am_node_questions[i]=amoled_text(lv_scr_act(),"?",FLOW_X+FLOW_STEP*i-18,NODE_Y+6,36,&gbs_font_16_semibold,WARN);
         centered(am_node_questions[i]);
-        am_node_labels[i]=amoled_text(lv_scr_act(),names[i],22+91*i,NODE_LABEL,72,&gbs_font_16_semibold,AM_FUTURE);
+        am_node_labels[i]=amoled_text(lv_scr_act(),names[i],FLOW_X+FLOW_STEP*i-36,NODE_LABEL,72,&gbs_font_16_semibold,AM_FUTURE);
         centered(am_node_labels[i]);
     }
 #ifdef HUB_EQUIPMENT_SCENE
@@ -156,20 +194,32 @@ static void amoled_home(void)
     amoled_hit(24,94,432,187,GBS_PAGE_LINK);
 #endif
     for(unsigned i=0;i<4;++i) {
-        lv_obj_t *b=ui.presets[i]=button(lv_scr_act(),"",24+110*i,KEYS_Y,102,KEY_HEIGHT,PRESET+i,false);
+        lv_obj_t *b=ui.presets[i]=button(lv_scr_act(),"",KEY_X+KEY_STEP*i,KEYS_Y,KEY_WIDTH,KEY_HEIGHT,PRESET+i,false);
         lv_obj_set_style_bg_opa(b,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(b,0,0);
 #ifdef HUB_EQUIPMENT_SCENE
         lv_obj_set_style_opa(b,LV_OPA_90,LV_STATE_DISABLED);
 #endif
-        lv_obj_t *face=ui.preset_faces[i]=box(b,0,FACE_Y,102,FACE_HEIGHT,SURFACE);
+        lv_obj_t *face=ui.preset_faces[i]=box(b,0,FACE_Y,KEY_WIDTH,FACE_HEIGHT,SURFACE);
         lv_obj_set_style_radius(face,15,0);
         char text[8];snprintf(text,sizeof(text),"%u",preset_value(i));
-        centered(amoled_text(face,text,0,KEY_BASE,102,&gbs_number_31,TEXT));
+        centered(amoled_text(face,text,0,KEY_BASE,KEY_WIDTH,&gbs_number_31,TEXT));
         if(i==3) {
-            label(face,LV_SYMBOL_EDIT,82,5,16,&lv_font_montserrat_14,MUTED);
+            label(face,LV_SYMBOL_EDIT,KEY_WIDTH-20,5,16,&lv_font_montserrat_14,MUTED);
             lv_obj_add_event_cb(b,event,LV_EVENT_LONG_PRESSED,(void*)(intptr_t)(PRESET+3));
         }
     }
+#ifdef HUB_AMOLED_175
+    for(int i=0;i<2;i++) {
+        int cx=i?295:171;
+        am_boiler_title[i]=amoled_text(lv_scr_act(),"",cx-61,398,122,&gbs_font_16,MUTED);
+        centered(am_boiler_title[i]);
+        am_boiler_clock[i]=icon(lv_scr_act(),GBS_ICON_FLOW_CLOCK,cx-42,407,16,GOLD);
+        amoled_field(i?F_STEAM:F_COFFEE,cx-50,423,76,&gbs_number_20,TEXT);
+        amoled_field(i?F_STEAM_TARGET:F_COFFEE_TARGET,cx+9,423,64,&gbs_font_15,MUTED);
+        amoled_hit(cx-60,379,120,60,i?GBS_PAGE_STEAM:GBS_PAGE_COFFEE);
+    }
+    rule(lv_scr_act(),233,384,1,44);
+#else
     icon(lv_scr_act(),GBS_ICON_FLOW_DROP,36,403,21,MUTED);
     am_boiler_title[0]=amoled_text(lv_scr_act(),"咖啡",69,419,116,&gbs_font_18,MUTED);
     icon(lv_scr_act(),GBS_ICON_FLOW_CHEVRON_RIGHT,203,404,16,MUTED);
@@ -185,6 +235,7 @@ static void amoled_home(void)
     amoled_field(F_STEAM_TARGET,339,457,114,&gbs_font_16,MUTED);
     am_boiler_clock[1]=icon(lv_scr_act(),GBS_ICON_FLOW_CLOCK,271,438,21,GOLD);
     amoled_hit(256,391,200,77,GBS_PAGE_STEAM);
+#endif
 #ifdef HUB_EQUIPMENT_SCENE
     // An opaque, non-interactive top layer lets LVGL skip 70+ controls per tile.
     gbs_scene_open(lv_scr_act());
@@ -388,20 +439,25 @@ static void amoled_refresh(void)
 #ifndef HUB_AMOLED_216
     if(!am_top) return;
 #endif
+    const gbs_ui_ble_t *ble=&ui.machine.ble;
+    bool ble_fresh=!gbs_ui_ble_is_stale(ble,ui.now)&&ble->configured;
+    bool connected=ble_fresh&&ble->connected;
+    bool subscribed=connected&&ble->subscription==SHOT_SUB_READY;
+    bool subscription_failed=connected&&ble->subscription==SHOT_SUB_FAILED;
     if(am_top) {
         bool known=ui.bridge.valid&&ui.bridge.observed_ms>0&&ui.now>=ui.bridge.observed_ms&&ui.now-ui.bridge.observed_ms<GBS_UI_MACHINE_FRESH_MS;
         uint32_t grinder=!known?AM_OFFLINE:ui.bridge.pairing?AM_ERROR:ui.bridge.grinder?GREEN:ui.bridge.wifi&&ui.bridge.retry_at_ms>ui.now?WARN:AM_OFFLINE;
         uint32_t cloud=!known||!ui.bridge.wifi?AM_OFFLINE:ui.bridge.cloud?GREEN:WARN;
         refresh_color(ui.grinder_icon,LV_STYLE_IMG_RECOLOR,lv_color_hex(grinder),0);
         refresh_color(ui.cloud_icon,LV_STYLE_IMG_RECOLOR,lv_color_hex(cloud),0);
-        const gbs_ui_ble_t *ble=&ui.machine.ble;
         uint32_t machine=AM_OFFLINE;
-        if(!gbs_ui_ble_is_stale(ble,ui.now)&&ble->configured) {
+        if(ble_fresh) {
             if(ble->connected)machine=ble->control_ready?GREEN:WARN;
             else if(!strcmp(ble->status,"scanning")||!strcmp(ble->status,"connecting")||!strcmp(ble->status,"authenticating")||!strcmp(ble->status,"confirmation_pending"))machine=WARN;
         }
         refresh_color(am_machine,LV_STYLE_IMG_RECOLOR,lv_color_hex(machine),0);
-        refresh_color(am_ble,LV_STYLE_IMG_RECOLOR,lv_color_hex(machine),0);
+        uint32_t bluetooth=!connected?AM_OFFLINE:subscribed?0xa6edc4:subscription_failed?AM_ERROR:WARN;
+        refresh_color(am_ble,LV_STYLE_IMG_RECOLOR,lv_color_hex(bluetooth),0);
     }
     bool scale_fresh=ui.machine.scale_connected_known&&!ui.machine.scale_stale&&!gbs_ui_scale_is_stale(&ui.machine,ui.now);
     bool scale_online=scale_fresh&&ui.machine.scale_connected;
@@ -444,6 +500,9 @@ static void amoled_refresh(void)
         if(width>46) width=46;
         if(width) {refresh_hidden(ui.battery_fill,false);refresh_hidden(ui.battery_clip,false);}
         else {refresh_hidden(ui.battery_fill,true);refresh_hidden(ui.battery_clip,true);}
+#ifdef HUB_AMOLED_175
+        width=round_span(width);
+#endif
         lv_obj_set_width(ui.battery_fill,width); lv_obj_set_width(ui.battery_clip,width);
         }
         if(known) snprintf(text,sizeof(text),"%u%%",ui.device.battery_percent); else snprintf(text,sizeof(text),"—");
@@ -473,9 +532,16 @@ static void amoled_refresh(void)
         bool present=ui.device.valid&&ui.device.battery_present_known&&ui.device.battery_present;
         bool known=present&&ui.device.battery_percent_known;
         if(known)snprintf(text,sizeof(text),"%u",ui.device.battery_percent);else strcpy(text,"—");set(F_BATTERY_LARGE,text);
+#ifdef HUB_AMOLED_175
+        int width=lv_txt_get_width(text,strlen(text),&gbs_number_52,0,LV_TEXT_FLAG_NONE);
+        set(F_EDITOR_UNIT,known?"%":"");
+        lv_obj_set_pos(ui.fields[F_EDITOR_UNIT],round_pos(116)+width,round_pos(133)+
+            gbs_number_52.line_height-gbs_number_52.base_line-gbs_number_24.line_height+gbs_number_24.base_line);
+#else
         int width=lv_txt_get_width(text,strlen(text),&gbs_number_70,0,LV_TEXT_FLAG_NONE);
         set(F_EDITOR_UNIT,known?"%":"");lv_obj_set_x(ui.fields[F_EDITOR_UNIT],116+width);
         lv_obj_set_y(ui.fields[F_EDITOR_UNIT],133+gbs_number_70.line_height-gbs_number_70.base_line-gbs_number_30.line_height+gbs_number_30.base_line);
+#endif
         set(F_GLANCE_STAGE,!ui.device.valid?"暂不可读":!ui.device.battery_present_known?"未知":present?"已连接":"未检测到");
         set(F_DEVICE_NOTE,!present||!ui.device.charging_known?"未知":ui.device.charging?"充电中":"未充电");return;
     }
@@ -499,12 +565,24 @@ static void amoled_refresh(void)
             if(steam)number=number==126?1:number==128?2:number==131?3:NAN;
             value(F_DRAFT,number,steam||p->step>=1||floor(number)==number?"%.0f":"%.1f");
             const char *unit=steam||!isfinite(number)?"":p->unit;set(F_EDITOR_UNIT,unit);
+#ifdef HUB_AMOLED_175
+            const char *draft=lv_label_get_text(ui.fields[F_DRAFT]);
+            int width=night_width(draft,&gbs_number_52,0);
+            const lv_font_t *unit_font=strlen(unit)>3?&gbs_font_18:&gbs_unit_24;
+            int uw=night_width(unit,unit_font,0);
+            int left=(466-width-(uw?uw+8:0))/2;
+            lv_obj_set_x(ui.fields[F_DRAFT],left);
+            lv_obj_set_width(ui.fields[F_DRAFT],width+3);
+            refresh_font(ui.fields[F_EDITOR_UNIT],unit_font,0);
+            lv_obj_set_pos(ui.fields[F_EDITOR_UNIT],left+width+8,amoled_text_y(unit_font,round_pos(243)));
+#else
             int width=lv_txt_get_width(lv_label_get_text(ui.fields[F_DRAFT]),strlen(lv_label_get_text(ui.fields[F_DRAFT])),&gbs_number_72,0,LV_TEXT_FLAG_NONE);
             const lv_font_t *unit_font=strlen(unit)>3?&gbs_font_24:&gbs_unit_24;
             refresh_font(ui.fields[F_EDITOR_UNIT],unit_font,0);
             lv_obj_set_y(ui.fields[F_EDITOR_UNIT],amoled_text_y(unit_font,243));
             int uw=lv_txt_get_width(unit,strlen(unit),unit_font,0,LV_TEXT_FLAG_NONE);
             int left=uw?233-width/2:(480-width)/2;lv_obj_set_x(ui.fields[F_DRAFT],left);lv_obj_set_width(ui.fields[F_DRAFT],width+3);lv_obj_set_x(ui.fields[F_EDITOR_UNIT],left+width+12);
+#endif
             if(!fresh)snprintf(text,sizeof(text),"机器状态暂不可用");
             else if(ui.page==GBS_PAGE_COFFEE)snprintf(text,sizeof(text),"当前 %.1f°C · 原目标 %.1f°C",ui.machine.coffee,ui.initial);
             else if(steam)snprintf(text,sizeof(text),"当前 %.0f° / 目标 %.0f°",ui.machine.steam,ui.draft);
@@ -621,6 +699,15 @@ static void amoled_refresh(void)
         detail=ui.control>=GBS_UI_CONTROL_FAILED;
     }
     if(closing) {title="正在结束本杯";subtitle=timed_out?"本杯超时 · 尚无有效结果":"正在结束任务 · 等待确认";caption=timed_out?"本杯剩余":"取消剩余";color=GOLD;}
+    // Replace only the idle readiness message. A live job or manual action takes priority.
+    if(stage==GBS_UI_READY && !manual && !ui.bridge.job && !subscribed) {
+        title=!ble_fresh?"蓝牙状态未知":!connected?"蓝牙未连接":subscription_failed?"萃取订阅失败":"萃取订阅中";
+        subtitle=connected&&!subscription_failed?"等待咖啡机确认":"萃取仪表盘暂不可用";
+        caption=subscription_failed?"请检查连接":"等待连接";
+        glyph=subscription_failed?GBS_ICON_FLOW_ALERT:GBS_ICON_FLOW_CLOCK;
+        color=subscription_failed?RED:WARN;
+        detail=true;
+    }
 #ifdef HUB_EQUIPMENT_SCENE
     night_glance(stage,title,subtitle,caption,glyph,color,detail,manual,closing,timed_out,recipe,startup||app_check);
 #else
@@ -628,7 +715,7 @@ static void amoled_refresh(void)
     bool recovery=(startup||app_check)&&!manual;
     refresh_font(ui.fields[F_GLANCE_STAGE],headline,0);
     lv_obj_set_y(ui.fields[F_GLANCE_STAGE],amoled_text_y(headline,recovery?218:234));
-    refresh_color(ui.fields[F_GLANCE_STAGE],LV_STYLE_TEXT_COLOR,lv_color_hex(recovery?color:TEXT),0);
+    refresh_color(ui.fields[F_GLANCE_STAGE],LV_STYLE_TEXT_COLOR,lv_color_hex(recovery||detail?color:TEXT),0);
     set(F_GLANCE_STAGE,title);set(F_GLANCE_PATH,subtitle);
     const lv_font_t *subfont=stage==GBS_UI_RECEIVED&&!manual?&gbs_font_15:&gbs_font_16;
     refresh_font(ui.fields[F_GLANCE_PATH],subfont,0);lv_obj_set_y(ui.fields[F_GLANCE_PATH],amoled_text_y(subfont,recovery?246:270));
@@ -665,6 +752,9 @@ static void amoled_refresh(void)
         gbs_icon_t node_icon=node==GBS_FLOW_DONE?GBS_ICON_FLOW_DONE:timeout?GBS_ICON_FLOW_CLOCK:node==GBS_FLOW_FAILED?GBS_ICON_FLOW_ALERT:node==GBS_FLOW_SKIPPED?GBS_ICON_FLOW_MINUS:node==GBS_FLOW_ACTIVE&&i!=GBS_FLOW_RESULT?GBS_ICON_FLOW_REFRESH:waiting[i];
         int size=COMPACT?11:NODE_SIZE==26?(i==0&&node==GBS_FLOW_WAIT?20:16):(node==GBS_FLOW_DONE?22:20);
         int cx=COMPACT?28+46*i:58+91*i;
+#ifdef HUB_AMOLED_175
+        cx=FLOW_X+FLOW_STEP*i;
+#endif
         icon_source(am_node_icons[i],node_icon,size);lv_obj_set_pos(am_node_icons[i],cx-size/2,NODE_Y-size/2);
         refresh_color(am_node_icons[i],LV_STYLE_IMG_RECOLOR,lv_color_hex(node==GBS_FLOW_DONE?BG:tint),0);
     }
@@ -676,14 +766,21 @@ static void amoled_refresh(void)
         refresh_label(am_boiler_title[i],i?(minutes?"蒸汽预热":"蒸汽"):(minutes?"咖啡预热":"咖啡"));
 #ifdef HUB_AMOLED_216
         refresh_color(am_boiler_title[i],LV_STYLE_TEXT_COLOR,lv_color_hex(minutes?GOLD:MUTED),0);
+#ifdef HUB_AMOLED_175
+        const lv_font_t *primary_font=&gbs_number_20;
+#else
         const lv_font_t *primary_font=minutes&&minutes<100?&gbs_number_45:&gbs_number_29;
+#endif
         refresh_font(ui.fields[primary],primary_font,0);
+#ifndef HUB_AMOLED_175
         lv_obj_set_y(ui.fields[primary],amoled_text_y(primary_font,minutes?462:457));
         lv_obj_set_width(ui.fields[primary],minutes?94:(i?32:91));
+#endif
         refresh_color(ui.fields[primary],LV_STYLE_TEXT_COLOR,lv_color_hex(minutes?GOLD:TEXT),0);
         if(minutes) {snprintf(text,sizeof(text),"%u",minutes);set(primary,text);}
         else if(!i)value(primary,fresh?ui.machine.coffee:NAN,"%.1f°");
         else value(primary,fresh&&!(ui.machine.steam_enabled_known&&!ui.machine.steam_enabled)?(ui.machine.steam_target==126?1:ui.machine.steam_target==128?2:ui.machine.steam_target==131?3:NAN):NAN,"%.0f");
+#ifndef HUB_AMOLED_175
         const lv_font_t *font=minutes?&gbs_font_18:i?&gbs_font_16:&gbs_number_18;
         refresh_font(ui.fields[id],font,0);lv_obj_set_y(ui.fields[id],amoled_text_y(font,minutes?462:457));
         const char *number=lv_label_get_text(ui.fields[primary]);
@@ -696,6 +793,7 @@ static void amoled_refresh(void)
         }
         lv_obj_set_x(ui.fields[primary],primary_x);
         lv_obj_set_x(ui.fields[id],unit_x);lv_obj_set_width(ui.fields[id],minutes?54:(i?114:80));
+#endif
         refresh_color(ui.fields[id],LV_STYLE_TEXT_COLOR,lv_color_hex(minutes?GOLD:MUTED),0);
         if(minutes)strcpy(text,"分钟");
         else if(!fresh)strcpy(text,"—");
@@ -710,9 +808,11 @@ static void amoled_refresh(void)
             refresh_label(am_boiler_title[i],title);
             bool off=ui.machine.steam_enabled_known&&!ui.machine.steam_enabled;
             if((s->phase!=GBS_STEAM_READY&&!manual) || (s->phase==GBS_STEAM_READY&&!s->target) || (manual&&off)) {
+#ifndef HUB_AMOLED_175
                 refresh_font(ui.fields[id],&gbs_font_16,0);
                 lv_obj_set_x(ui.fields[id],270);lv_obj_set_y(ui.fields[id],amoled_text_y(&gbs_font_16,457));
                 lv_obj_set_width(ui.fields[id],186);
+#endif
                 set(primary,"");refresh_hidden(am_boiler_clock[i],true);
                 const char *caption=s->phase==GBS_STEAM_READY||(manual&&off)?"蒸汽已关闭":smart_steam_caption();
                 set(id,caption);
@@ -720,6 +820,21 @@ static void amoled_refresh(void)
                     s->phase>=GBS_STEAM_FAILED?RED:MUTED),0);
             }
         }
+#ifdef HUB_AMOLED_175
+        int cx=i?295:171;
+        const lv_font_t *small=&gbs_font_15;
+        lv_obj_t *main_value=ui.fields[primary],*sub=ui.fields[id];
+        const char *label_text=lv_label_get_text(sub);
+        int a=night_width(lv_label_get_text(main_value),primary_font,0);
+        int b=night_width(label_text,small,0);
+        bool clock=!lv_obj_has_flag(am_boiler_clock[i],LV_OBJ_FLAG_HIDDEN);
+        int gap=a?(i&&!minutes?9:4):0;
+        int start=cx-(a+gap+b+(clock?20:0))/2;
+        if(clock) {lv_obj_set_x(am_boiler_clock[i],start); start+=20;}
+        lv_obj_set_pos(main_value,start,amoled_text_y(primary_font,423));
+        lv_obj_set_pos(sub,start+a+gap,amoled_text_y(small,423));
+        lv_obj_set_width(sub,b+2);
+#endif
 #else
         compact_boiler(i,primary,id,minutes,fresh);
 #endif

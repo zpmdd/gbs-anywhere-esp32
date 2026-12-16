@@ -282,20 +282,38 @@ def generate_fonts(out, assets, semibold_only=False, cjk_only=False):
     (directory / 'gbs_flow_fonts.h').write_text('\n'.join(header) + '\n')
 
 
+def generate_shot_fonts(out, assets):
+    # Kept separate so the S31 dial does not expand every shared CJK font.
+    with tempfile.TemporaryDirectory(prefix='gbs-shot-') as temporary:
+        for name, filename, size, symbols, weight, optical in (
+                ('gbs_shot_caption', 'NotoSansSC-VF.ttf', 18, '实时流速末段峰值', 650, None),
+                ('gbs_shot_number', 'InterVariable.ttf', 92, '0123456789.—', 800, 32)):
+            source = Path(temporary) / (name + '.ttf')
+            instance(assets / filename, source, symbols, weight, optical)
+            target = out / 'fonts' / (name + '.c')
+            convert(source, target, size, symbols)
+            target.write_text(f'/* {filename}, weight {weight}. See FLOW-SOURCES.md. */\n' + target.read_text())
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source_directory', type=Path)
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--semibold-only', action='store_true', help='Only refresh the four scoped semibold fonts')
+    selection.add_argument('--shot-only', action='store_true', help='Only refresh the S31 extraction dial fonts')
     selection.add_argument('--numbers-only', action='store_true', help='Only refresh the four main Inter numeral fonts')
     args = parser.parse_args()
     output = Path(__file__).resolve().parents[1] / 'display'
+    if args.shot_only:
+        generate_shot_fonts(output, args.source_directory.resolve())
+        raise SystemExit(0)
     if args.numbers_only:
         generate_numbers(output, args.source_directory.resolve(), include_battery=False)
     else:
         generate_fonts(output, args.source_directory.resolve(), args.semibold_only)
     if not args.semibold_only and not args.numbers_only:
         generate_icons(output)
+        generate_shot_fonts(output, args.source_directory.resolve())
     print('Generated main numeral fonts.' if args.numbers_only else
           'Generated scoped semibold fonts.' if args.semibold_only else
           'Generated flow fonts and native-size alpha icons; legacy icon data preserved.')

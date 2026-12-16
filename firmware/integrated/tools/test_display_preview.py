@@ -61,11 +61,13 @@ def main():
         assert Device.calls==1
     finally:
         for server in [viewer,device]: server.shutdown();server.server_close()
-    Device.frame = b'\x00\xf8\xe0\x07\x1f\x00' + bytes(480 * 480 * 2 - 6)
-    for model,title in [(None,'2.16 AMOLED'),('lamabuddy-esp32s31-mosaico','ESP-Mosaico')]:
-        Device.dimensions = (480, 480)
+    for model,title,size in [(None,'2.16 AMOLED',480),
+                             ('lamabuddy-esp32s3-amoled175','1.75 Round AMOLED',466),
+                             ('lamabuddy-esp32s31-mosaico','ESP-Mosaico',480)]:
+        Device.frame = b'\x00\xf8\xe0\x07\x1f\x00' + bytes(size * size * 2 - 6)
+        Device.dimensions = (size, size)
         device = ThreadingHTTPServer(('127.0.0.1',0),Device)
-        viewer = ThreadingHTTPServer(('127.0.0.1',0),make_handler(f'http://127.0.0.1:{device.server_port}','synthetic',480,480,model))
+        viewer = ThreadingHTTPServer(('127.0.0.1',0),make_handler(f'http://127.0.0.1:{device.server_port}','synthetic',size,size,model))
         for server in [device,viewer]: threading.Thread(target=server.serve_forever,daemon=True).start()
         base = f'http://127.0.0.1:{viewer.server_port}'
         try:
@@ -73,12 +75,13 @@ def main():
                 page = r.read().decode()
                 assert f'<title>LamaBuddy · {title} 在线画面</title>' in page
                 assert f'<h1>{title}<br>在线画面</h1>' in page
-                assert '480 × 480' in page and 'aspect-ratio:1/1' in page
+                assert ('border-radius:50%' in page) == (size == 466)
+                assert f'{size} × {size}' in page and 'aspect-ratio:1/1' in page
                 assert all(old not in page for old in ('设备 3', '240 × 280', 'height:560px', 'synthetic'))
             with opener.open(base+'/frame.png') as r:
                 large_png = r.read()
-                assert struct.unpack('>II', large_png[16:24]) == (480, 480)
-                assert large_png == rgb565_png(Device.frame,480,480)
+                assert struct.unpack('>II', large_png[16:24]) == (size, size)
+                assert large_png == rgb565_png(Device.frame,size,size)
             for dimensions in [(240,280),None]:
                 Device.dimensions = dimensions
                 try: opener.open(base+'/frame.png')
@@ -86,6 +89,6 @@ def main():
                 else: raise AssertionError('mismatched board metadata accepted')
         finally:
             for server in [viewer,device]: server.shutdown();server.server_close()
-    print('Display preview PASS: LCD, AMOLED and Mosaico profiles, RGB565 fidelity, bounded frames, token isolation and read-only forwarding')
+    print('Display preview PASS: LCD, both AMOLED sizes and Mosaico profiles, RGB565 fidelity, bounded frames, token isolation and read-only forwarding')
 
 if __name__=='__main__': main()

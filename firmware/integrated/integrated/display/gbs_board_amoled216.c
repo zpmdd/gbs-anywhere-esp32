@@ -21,7 +21,14 @@
 #include GBS_CUE_PCM_HEADER
 #endif
 
+#ifdef HUB_AMOLED_175
+static const char *TAG="amoled175";
+static i2c_master_dev_handle_t keys_io;
+enum { PWR_UNAVAILABLE, PWR_RELEASED, PWR_PRESSED };
+static atomic_int pwr_sample;
+#else
 static const char *TAG="amoled216";
+#endif
 static i2c_master_bus_handle_t bus;
 static i2c_master_dev_handle_t pmu, imu;
 static esp_lcd_panel_handle_t panel;
@@ -48,20 +55,30 @@ static bool add_sensor(unsigned address, i2c_master_dev_handle_t *device);
 #ifdef HUB_LCD4B
 #include "gbs_board_lcd4b.inc"
 #else
-/* Panel sequence and pins follow the Waveshare BSP 2.0.1 (Apache-2.0).
+/* Panel sequences and pins follow the Waveshare BSPs (Apache-2.0).
+ * Round panel source and hardware references: docs/AMOLED175.md.
+ * Square panel: BSP 2.0.1
  * https://github.com/waveshareteam/Waveshare-ESP32-components/tree/bfeb6e6d5737178cdde78b630c8118074da0a657/bsp/esp32_s3_touch_amoled_2_16
  * Keep the board's initialization sequence; use only its panel/touch drivers,
  * so the application remains on LVGL 8.4 rather than importing the whole BSP. */
 static const co5300_lcd_init_cmd_t panel_commands[]={
+#ifndef HUB_AMOLED_175
     {0x11,NULL,0,600},
+#endif
     {0xFE,(uint8_t[]){0x20},1,0}, {0x19,(uint8_t[]){0x10},1,0},
     {0x1C,(uint8_t[]){0xA0},1,0}, {0xFE,(uint8_t[]){0x00},1,0},
     {0xC4,(uint8_t[]){0x80},1,0}, {0x3A,(uint8_t[]){0x55},1,0},
     {0x35,(uint8_t[]){0x00},1,0}, {0x53,(uint8_t[]){0x20},1,0},
     {0x51,(uint8_t[]){0x00},1,0}, {0x63,(uint8_t[]){0xFF},1,0},
+#ifdef HUB_AMOLED_175
+    // Waveshare 1.75 BSP: active columns 6..471, rows 0..465.
+    {0x2A,(uint8_t[]){0,6,1,0xD7},4,0}, {0x2B,(uint8_t[]){0,0,1,0xD1},4,600},
+    {0x11,NULL,0,600}, {0x29,NULL,0,0},
+#else
     {0x2A,(uint8_t[]){0x00,0x00,0x01,0xDF},4,0},
     {0x2B,(uint8_t[]){0x00,0x00,0x01,0xDF},4,0},
     {0x36,(uint8_t[]){0x00},1,0}, {0x29,NULL,0,600},
+#endif
 };
 
 static esp_err_t command(uint8_t reg, uint8_t value)
@@ -125,6 +142,17 @@ bool gbs_board_amoled216_buttons(int64_t now, bool blank,
     static gbs_button_policy_t user_policy,boot_policy;
 #ifdef HUB_LCD4B
     *user_key=GBS_BUTTON_NONE;
+#elif defined(HUB_AMOLED_175)
+    int sample=atomic_load(&pwr_sample);
+    // A bus error must never synthesize a short press on release.
+    if(sample==PWR_UNAVAILABLE) {
+        user_policy=(gbs_button_policy_t){0};
+        *user_key=GBS_BUTTON_NONE;
+    } else {
+        *user_key=gbs_device_button_update(&user_policy,sample==PWR_PRESSED,blank,now);
+    }
+    // Leave long power presses to the PMIC.
+    if (*user_key==GBS_BUTTON_LONG) *user_key=GBS_BUTTON_NONE;
 #else
     *user_key=gbs_device_button_update(&user_policy,gpio_get_level(18)==0,blank,now);
 #endif
@@ -142,6 +170,9 @@ void gbs_board_amoled216_deinit(void)
     if (spi_ready) { spi_bus_free(SPI2_HOST); spi_ready=false; }
 #ifdef HUB_LCD4B
     if (expander) { esp_io_expander_del(expander); expander=NULL; }
+#endif
+#ifdef HUB_AMOLED_175
+    if (keys_io) { i2c_master_bus_rm_device(keys_io); keys_io=NULL; }
 #endif
     if (pmu) { i2c_master_bus_rm_device(pmu); pmu=NULL; }
     if (bus) { i2c_del_master_bus(bus); bus=NULL; }
@@ -162,7 +193,12 @@ esp_err_t gbs_board_amoled216_init(size_t transfer_bytes,
     gpio_set_level(46,0);
     /* GPIO0 remains the ROM boot strap. Read it only after normal boot; do
      * not touch the separate AXP2101 PWRON key or its long-press settings. */
-    const gpio_config_t keys={.pin_bit_mask=(1ULL<<18)|(1ULL<<0),.mode=GPIO_MODE_INPUT,
+#ifdef HUB_AMOLED_175
+    const uint64_t key_mask=1ULL<<0; // GPIO18 is expansion/UART, not a button.
+#else
+    const uint64_t key_mask=(1ULL<<18)|(1ULL<<0);
+#endif
+    const gpio_config_t keys={.pin_bit_mask=key_mask,.mode=GPIO_MODE_INPUT,
         .pull_up_en=GPIO_PULLUP_ENABLE};
     ESP_RETURN_ON_ERROR(gpio_config(&keys),TAG,"button GPIO");
     const i2c_master_bus_config_t i2c={.i2c_port=I2C_NUM_0,.sda_io_num=15,.scl_io_num=14,
@@ -174,9 +210,14 @@ esp_err_t gbs_board_amoled216_init(size_t transfer_bytes,
     esp_lcd_panel_io_i2c_config_t ti=ESP_LCD_TOUCH_IO_I2C_CST9217_CONFIG();
     ti.scl_speed_hz=400000;
     ESP_GOTO_ON_ERROR(esp_lcd_new_panel_io_i2c(bus,&ti,&touch_io),failed,TAG,"touch IO");
+#ifdef HUB_AMOLED_175
+    // Mirror both axes in the pixel-index mapping, before applying rotation.
+    const esp_lcd_touch_config_t tc={.x_max=466,.y_max=466,.rst_gpio_num=40,.int_gpio_num=11};
+#else
     /* CST9220 is supported by the CST9217 driver used in Waveshare's BSP. */
     const esp_lcd_touch_config_t tc={.x_max=480,.y_max=480,.rst_gpio_num=40,.int_gpio_num=11};
-    ESP_GOTO_ON_ERROR(esp_lcd_touch_new_i2c_cst9217(touch_io,&tc,&touch),failed,TAG,"CST9220");
+#endif
+    ESP_GOTO_ON_ERROR(esp_lcd_touch_new_i2c_cst9217(touch_io,&tc,&touch),failed,TAG,"touch controller");
     const spi_bus_config_t spi=CO5300_PANEL_BUS_QSPI_CONFIG(38,4,5,6,7,transfer_bytes);
     ESP_GOTO_ON_ERROR(spi_bus_initialize(SPI2_HOST,&spi,SPI_DMA_CH_AUTO),failed,TAG,"QSPI");
     spi_ready=true;
@@ -190,6 +231,9 @@ esp_err_t gbs_board_amoled216_init(size_t transfer_bytes,
     ESP_GOTO_ON_ERROR(esp_lcd_new_panel_co5300(lcd_io,&pc,&panel),failed,TAG,"CO5300");
     ESP_GOTO_ON_ERROR(esp_lcd_panel_reset(panel),failed,TAG,"panel reset");
     ESP_GOTO_ON_ERROR(esp_lcd_panel_init(panel),failed,TAG,"panel init");
+#ifdef HUB_AMOLED_175
+    ESP_GOTO_ON_ERROR(esp_lcd_panel_set_gap(panel,6,0),failed,TAG,"round display origin");
+#endif
     ESP_GOTO_ON_ERROR(esp_lcd_panel_disp_on_off(panel,true),failed,TAG,"panel enable");
     *out_panel=panel; *out_touch=touch;
     return ESP_OK;
@@ -251,9 +295,18 @@ static void sensors_task(void *unused)
     bool imu_ready=add_sensor(0x6B,&imu) && init_accelerometer();
     if (!pmu_ready) ESP_LOGW(TAG,"AXP2101 unavailable; battery status is unknown");
     if (!imu_ready) ESP_LOGW(TAG,"QMI8658 unavailable; keeping the locked orientation");
+#ifdef HUB_AMOLED_175
+    // TCA9554 P4 (SYS_OUT) is active high. Read only the input port.
+    if (!add_sensor(0x20,&keys_io)) ESP_LOGW(TAG,"Power key unavailable");
+#endif
     int64_t next_battery=0,next_imu_retry=5000;
     for (;;) {
         int64_t now=esp_timer_get_time()/1000;
+#ifdef HUB_AMOLED_175
+        uint8_t pins=0;
+        bool sampled=read_register(keys_io,0,&pins,1);
+        atomic_store(&pwr_sample,!sampled?PWR_UNAVAILABLE:(pins&0x10)?PWR_PRESSED:PWR_RELEASED);
+#endif
         if (!imu_ready && now>=next_imu_retry) {
             imu_ready=init_accelerometer(); next_imu_retry=now+5000;
         }
@@ -503,7 +556,10 @@ bool gbs_board_amoled216_tick(int64_t now, bool touching, bool auto_rotate,
             valid && sampled>0 && now>=sampled && now-sampled<=150,xyz[0],xyz[1],xyz[2],sampled);
         processed_sample=sampled;
         if (next!=before) {
-#ifndef HUB_LCD4B
+#ifdef HUB_AMOLED_175
+            // Rotate the DMA tile, keeping the CO5300 column offset fixed.
+            changed=true;
+#elif !defined(HUB_LCD4B)
             if (command(0x36,gbs_device_panel_madctl(next))==ESP_OK) changed=true;
             else { rotation.current=before; rotation.candidate_valid=false; }
 #else

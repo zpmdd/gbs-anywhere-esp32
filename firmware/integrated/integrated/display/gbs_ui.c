@@ -1073,6 +1073,11 @@ static void refresh_num(lv_obj_t *obj,lv_style_prop_t prop,int32_t number,lv_sty
     lv_obj_set_local_style_prop(obj,prop,(lv_style_value_t){.num=number},selector);
 }
 
+#ifdef HUB_AMOLED_175
+static bool round_building;
+#include "gbs_ui_round.inc"
+#endif
+
 static void refresh_font(lv_obj_t *obj,const lv_font_t *font,lv_style_selector_t selector)
 {
     lv_style_value_t old;
@@ -1093,6 +1098,7 @@ static void refresh_label(lv_obj_t *obj,const char *text)
 }
 
 #include "gbs_ui_amoled.inc"
+#include "gbs_ui_shot.inc"
 
 static void render_content(void)
 {
@@ -1446,7 +1452,13 @@ static void render(void)
 #ifdef HUB_AMOLED_216
     fallback_heading=fallback_back=NULL;
 #endif
+#ifdef HUB_AMOLED_175
+    round_building=true;
+#endif
     render_content();
+#ifdef HUB_AMOLED_175
+    round_building=false;
+#endif
 #ifdef HUB_AMOLED_216
     if(!ui.native_layout) {
         lv_obj_update_layout(lv_scr_act());
@@ -1465,12 +1477,32 @@ static void render(void)
         }
         if(ui.body) {lv_obj_set_pos(ui.body,28,92);lv_obj_set_size(ui.body,424,372);}
     }
+#ifdef HUB_AMOLED_175
+    if(ui.page!=GBS_PAGE_HOME || !ui.native_layout) {
+        lv_obj_update_layout(lv_scr_act());
+        round_layout(lv_scr_act());
+        // Position dynamic values in final pixels, after fitting the template.
+        if(ui.native_layout) {
+            lv_obj_update_layout(lv_scr_act());
+            amoled_refresh();
+            amoled_details_refresh();
+        }
+    }
+#endif
     if(ui.preference_notice_until>ui.now) {
+#ifdef HUB_AMOLED_175
+        ui.preference_toast=box(lv_scr_act(),87,308,292,54,SURFACE);
+#else
         ui.preference_toast=box(lv_scr_act(),28,396,424,68,SURFACE);
+#endif
         lv_obj_add_flag(ui.preference_toast,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_border_width(ui.preference_toast,1,0);
         lv_obj_set_style_border_color(ui.preference_toast,lv_color_hex(GOLD),0);
+#ifdef HUB_AMOLED_175
+        lv_obj_t *notice=label(ui.preference_toast,ui.preference_notice,8,0,276,&gbs_font_18,TEXT);
+#else
         lv_obj_t *notice=label(ui.preference_toast,ui.preference_notice,8,0,408,&gbs_font_24,TEXT);
+#endif
         centered(notice); lv_obj_center(notice);
     }
 #else
@@ -1719,6 +1751,9 @@ static void refresh(void)
     }
     snprintf(text, sizeof(text), "内部空闲  %u KiB\n最大连续块  %u KiB", ui.bridge.free_internal / 1024, ui.bridge.largest_internal / 1024);
     set(F_MEMORY, text);
+#ifdef HUB_AMOLED_175
+    if(round_building && ui.native_layout && ui.page!=GBS_PAGE_HOME) return;
+#endif
     amoled_refresh();
 #ifdef HUB_AMOLED_216
     amoled_details_refresh();
@@ -1727,6 +1762,8 @@ static void refresh(void)
 
 void gbs_ui_init(gbs_ui_submit_t submit, void *context)
 {
+    if(dial.layer) lv_obj_del(dial.layer);
+    memset(&dial,0,sizeof(dial));
     if(!collections) collections=lv_mem_alloc(sizeof(*collections)*GBS_DATA_COUNT);
     LV_ASSERT_MALLOC(collections);
     memset(collections,0,sizeof(*collections)*GBS_DATA_COUNT);
@@ -1904,7 +1941,11 @@ void gbs_ui_tick(int64_t now_ms)
     } else refresh();
 }
 gbs_ui_page_t gbs_ui_page(void) { return ui.page; }
-bool gbs_ui_keep_awake(void) { return gbs_ui_busy(&ui.bridge, ui.control, ui.confirm || ui.discard); }
+bool gbs_ui_keep_awake(void)
+{
+    if(dial.layer) return true;
+    return gbs_ui_busy(&ui.bridge, ui.control, ui.confirm || ui.discard);
+}
 void gbs_ui_set_preferences(unsigned brightness, bool dim) { ui.brightness = brightness >= 25 && brightness <= 100 ? brightness : DEFAULT_BRIGHTNESS; ui.dim = dim; }
 unsigned gbs_ui_brightness(void) { return ui.brightness; }
 bool gbs_ui_dim_enabled(void) { return ui.dim; }

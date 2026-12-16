@@ -25,6 +25,9 @@ and firmware/integrated/UPSTREAM.md for the source boundaries and sync policy.
 Upstream protocol compatibility was reviewed through
 ebaac65901fee0570ac26f9fda202c61f74ba055; see docs/UPSTREAM.md for port decisions.
 ESP-IDF and its bundled libraries retain their respective licenses.
+The 1.75-inch AMOLED initialization, pin assignments and touch orientation
+are adapted from Waveshare's ESP32-S3-Touch-AMOLED-1.75 BSP (Apache-2.0).
+See docs/AMOLED175.md and firmware/integrated/integrated/display/LICENSE-Waveshare.
 LCD 4B display initialization and pin definitions are adapted from Waveshare's
 ESP32-S3-Touch-LCD-4B BSP 2.0.0 (Apache-2.0). See docs/LCD4B.md and
 firmware/integrated/integrated/display/LICENSE-Waveshare.

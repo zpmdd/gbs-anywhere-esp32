@@ -53,12 +53,16 @@ static struct {
     bool active,opened,segment_start,new_segment,apply_seen,slow;
 } scene;
 
+#ifdef HUB_AMOLED_175
+enum { VIEW_X=238, VIEW_Y=98, VIEW_W=200, VIEW_H=160 };
+#else
 #ifdef HUB_AMOLED_216
 enum { VIEW_X=X, VIEW_Y=Y, SCALE=1 };
 #else
 enum { VIEW_X=120, VIEW_Y=43, SCALE=2 };
 #endif
 enum { VIEW_W=W/SCALE, VIEW_H=H/SCALE };
+#endif
 
 static inline uint16_t mix(uint16_t a,uint16_t b,unsigned alpha)
 {
@@ -113,7 +117,7 @@ static bool prepare(void)
         scene.light[j*W+i]=(uint16_t)((r<<11)|(g<<5)|b);
     }
     scene.image=(lv_img_dsc_t){.header={.w=VIEW_W,.h=VIEW_H,.cf=LV_IMG_CF_TRUE_COLOR},
-        .data_size=VIEW_W*VIEW_H*2,.data=(const uint8_t *)(SCALE==1?scene.pixels:scene.art+PIXELS)};
+        .data_size=VIEW_W*VIEW_H*2,.data=(const uint8_t *)(VIEW_W==(int)W?scene.pixels:scene.art+PIXELS)};
     return true;
 }
 
@@ -488,7 +492,19 @@ static lv_area_t compose_view(bool patch)
     int x0=patch?(CUP_X-X)*VIEW_W/W:0, y0=patch?(CUP_Y-Y)*VIEW_H/H:0;
     int x1=patch?((CUP_X+CUP_W-X)*VIEW_W+W-1)/W:VIEW_W;
     int y1=patch?((CUP_Y+CUP_H-Y)*VIEW_H+H-1)/H:VIEW_H;
-#ifndef HUB_AMOLED_216
+#ifdef HUB_AMOLED_175
+    // Keep the original camera path. Filter 6 source pixels into 5 native pixels.
+    uint16_t *dst=scene.art+PIXELS;
+    for(int j=y0;j<y1;j++) {
+        const uint16_t *row=scene.pixels+(j*6/5)*W;
+        unsigned fy=(j%5)*6+3;
+        for(int i=x0;i<x1;i++) {
+            const uint16_t *a=row+i*6/5;
+            unsigned fx=(i%5)*6+3;
+            dst[j*VIEW_W+i]=mix(mix(a[0],a[1],fx),mix(a[W],a[W+1],fx),fy);
+        }
+    }
+#elif !defined(HUB_AMOLED_216)
     uint16_t *dst=scene.art+PIXELS;
     for(int j=y0;j<y1;++j) {
         const uint16_t *row=scene.pixels+j*SCALE*W;

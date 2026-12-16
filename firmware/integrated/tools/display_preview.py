@@ -16,7 +16,7 @@ FRAME_BYTES = WIDTH * HEIGHT * 2
 
 
 def rgb565_png(frame, width=WIDTH, height=HEIGHT):
-    if (width, height) not in {(240, 280), (480, 480)} or len(frame) != width * height * 2:
+    if (width, height) not in {(240, 280), (466, 466), (480, 480)} or len(frame) != width * height * 2:
         raise ValueError('invalid frame size')
     rows = bytearray()
     for y in range(height):
@@ -54,14 +54,17 @@ status.textContent='已连接 · '+new Date().toLocaleTimeString()+' · 第 '+(+
 
 
 def make_handler(base_url, token, width=WIDTH, height=HEIGHT, device_model=None):
-    if (width, height) not in {(240, 280), (480, 480)}:
+    if (width, height) not in {(240, 280), (466, 466), (480, 480)}:
         raise ValueError('unsupported display size')
     frame_bytes = width * height * 2
     page = PAGE
-    if (width, height) == (480, 480):
+    if width == height:
         title = b'ESP-Mosaico' if device_model == 'lamabuddy-esp32s31-mosaico' else b'2.16 AMOLED'
-        page = (PAGE.replace('设备 3'.encode(), title)
-                .replace('240 × 280'.encode(), '480 × 480'.encode())
+        if width == 466:
+            title = b'1.75 Round AMOLED'
+            page = page.replace(b'border-radius:28px', b'border-radius:50%')
+        page = (page.replace('设备 3'.encode(), title)
+                .replace('240 × 280'.encode(), f'{width} × {height}'.encode())
                 .replace(b'height:560px', b'height:480px')
                 .replace(b'aspect-ratio:6/7', b'aspect-ratio:1/1'))
     frame_lock = threading.Lock()
@@ -127,6 +130,7 @@ def main():
         health = json.load(response)
     model = health.get('deviceModel')
     dimensions = {'lamabuddy-esp32s3-touch': (240, 280), 'lamabuddy-esp32s3-amoled216': (480, 480),
+                  'lamabuddy-esp32s3-amoled175': (466, 466),
                   'lamabuddy-esp32s31-mosaico': (480, 480)}.get(model)
     if dimensions is None:
         parser.error('Target is not the integrated touchscreen profile')

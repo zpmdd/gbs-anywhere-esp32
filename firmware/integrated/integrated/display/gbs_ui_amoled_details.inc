@@ -75,10 +75,18 @@ static void am_detail_number(unsigned id,unsigned unit,double number,const char 
     int width=lv_txt_get_width(text,strlen(text),font,0,LV_TEXT_FLAG_NONE);
     if(width>164) { font=&gbs_number_40;width=lv_txt_get_width(text,strlen(text),font,0,LV_TEXT_FLAG_NONE); }
     if(width>164) { font=&gbs_number_28;width=lv_txt_get_width(text,strlen(text),font,0,LV_TEXT_FLAG_NONE); }
+#ifdef HUB_AMOLED_175
+    font=round_font(font);
+    width=lv_txt_get_width(text,strlen(text),font,0,LV_TEXT_FLAG_NONE);
+    refresh_font(value,font,0);
+    lv_obj_set_pos(am_details.unit[unit],lv_obj_get_x(value)+width+4,
+        lv_obj_get_y(value)+font->line_height-font->base_line-gbs_unit_24.line_height+gbs_unit_24.base_line);
+#else
     refresh_font(value,font,0);
     lv_obj_set_x(am_details.unit[unit],am_details.metric_x[unit]+width+5);
     lv_obj_set_y(am_details.unit[unit],am_details.metric_y[unit]+font->line_height-font->base_line-
                  gbs_unit_24.line_height+gbs_unit_24.base_line);
+#endif
     if(isfinite(number)&&!am_details.spacing) refresh_hidden(am_details.unit[unit],false);
     else refresh_hidden(am_details.unit[unit],true);
 }
@@ -286,6 +294,9 @@ static void am_detail_link_refresh(void)
 #ifdef HUB_EQUIPMENT_SCENE
     am_details.spacing = !manual && stage == GBS_UI_RECEIVED && spacing_confirmed();
     const lv_font_t *headers = am_details.spacing ? &gbs_spacing_18 : &gbs_font_18;
+#ifdef HUB_AMOLED_175
+    headers=round_font(headers);
+#endif
     refresh_font(am_details.fields[AD_OLD_TITLE],headers,0);
     refresh_font(am_details.fields[AD_TITLE],headers,0);
     if (am_details.spacing) {
@@ -332,10 +343,18 @@ static void am_detail_link_refresh(void)
     char spacing[48];
     bool receipt = stage == GBS_UI_RECEIVED && !manual;
     if (receipt) notice = spacing_caption(spacing, sizeof(spacing));
-    refresh_font(am_details.fields[AD_NOTICE],receipt?&gbs_spacing_18:&gbs_font_19,0);
+    const lv_font_t *notice_font=receipt?&gbs_spacing_18:&gbs_font_19;
+#ifdef HUB_AMOLED_175
+    notice_font=round_font(notice_font);
+#endif
+    refresh_font(am_details.fields[AD_NOTICE],notice_font,0);
 #endif
     am_detail_set(AD_STATE,state);am_detail_color(AD_STATE,color);am_detail_set(AD_NOTICE,notice);
+#ifdef HUB_AMOLED_175
+    icon_source(am_details.phase,glyph,27);
+#else
     icon_source(am_details.phase,glyph,36);
+#endif
     refresh_color(am_details.phase,LV_STYLE_IMG_RECOLOR,lv_color_hex(color),0);
     char text[64];
     if(stage==GBS_UI_SENDING&&ui.bridge.unconfirmed_grams>0) {
@@ -371,7 +390,11 @@ static void am_detail_record_refresh(void)
                      received && ui.bridge.capped_feedback_seconds>0 ? "%.3f" : "%.1f");
 #ifdef HUB_EQUIPMENT_SCENE
     bool show_spacing = received && spacing_confirmed() && !(ui.bridge.capped_feedback_seconds>0);
-    refresh_font(am_details.fields[AD_TITLE],show_spacing?&gbs_spacing_18:&gbs_font_18,0);
+    const lv_font_t *title_font=show_spacing?&gbs_spacing_18:&gbs_font_18;
+#ifdef HUB_AMOLED_175
+    title_font=round_font(title_font);
+#endif
+    refresh_font(am_details.fields[AD_TITLE],title_font,0);
     if (show_spacing) {
         char text[96];
         snprintf(text,sizeof(text),"实磨 %.1f µm  →  配方 %.1f µm",ui.bridge.grind_um10/10.0,ui.bridge.recipe_um10/10.0);

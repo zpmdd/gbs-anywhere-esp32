@@ -14,7 +14,11 @@ extern const uint8_t image_end[] asm("_binary_mosaico_rgb_end");
  * zero in a cutout is transparent. The real panel handles rotation. */
 enum { X=240, Y=72, W=240, H=192,
        LARGE=344*344, SMALL=160*160, TALL=146*374, SHORT=66*170,
-       PIXELS=LARGE+TALL+SMALL+SHORT };
+       PIXELS=LARGE+TALL+SMALL+SHORT,
+       /* At the settled pose this box includes both pools of warm light. */
+       CUP_X=312, CUP_Y=156, CUP_W=112, CUP_H=92 };
+_Static_assert(CUP_X>=X && CUP_X+CUP_W<=X+W && CUP_Y>=Y && CUP_Y+CUP_H<=Y+H,
+               "Cup redraw must fit the equipment view");
 /* Camera and lighting are interpolated together. A new move always departs
  * from the last rendered pose, including an interrupted zoom or a partial pan. */
 typedef struct {
@@ -26,14 +30,16 @@ static const pose_t wide={249,106,138,402,81,162,0,0},
     whole={259,76,181,540,50,210,0,0},
     focus={172,142,93,324,84,169,1,0},
     pair={245,119,126,403,100,145,0,0},
-    /* Center the front paddle and group head in the artwork window. */
-    brew_head={96,18,404,620,50,210,0,0},
+    /* Medium framing keeps both spouts, the cup and the drip tray visible. */
+    brew_head={224,49,240,620,50,210,0,0},
     gauge={164,143,91,331.5f,106,137,0,1};
 typedef enum { INTRO, OVERVIEW, READING, SYNCING, WAITING, PULLBACK, TRANSFER, DIAL } shot_t;
 static struct {
     lv_obj_t *view;
     lv_img_dsc_t image;
-    uint16_t *pixels,*light,*art;
+    uint16_t *pixels,*light,*art,*cup_background;
+    float cup_alpha,cup_from,cup_age;
+    bool settled;
     shot_t shot;
     gbs_scene_t requested;
     pose_t start,pose;
@@ -63,7 +69,7 @@ static float falloff(int dx,int dy,int rx,int ry)
 static bool prepare(void)
 {
     if(scene.pixels) return true;
-    const size_t bytes=(W*H*2+PIXELS)*sizeof(uint16_t);
+    const size_t bytes=(W*H*2+PIXELS+CUP_W*CUP_H)*sizeof(uint16_t);
 #ifdef ESP_PLATFORM
     if((uintptr_t)image_end-(uintptr_t)image_start!=PIXELS*2) return false;
     uint16_t *buf=heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
@@ -78,6 +84,7 @@ static bool prepare(void)
     if(!ok) { free(buf); return false; }
 #endif
     scene.pixels=buf; scene.light=buf+W*H; scene.art=buf+W*H*2;
+    scene.cup_background=scene.art+PIXELS;
     /* Precompute the soft blue light with ordered dithering to prevent bands. */
     static const int dither[4][4]={{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
     for(int j=0;j<H;++j) for(int i=0;i<W;++i) {
@@ -317,8 +324,7 @@ static void dial(float time,float a,bool locked,float elapsed,int delta) {
 
 static void draw(pose_t p)
 {
-    /* The close-ups at boot and while waiting are intentionally cropped. In a pan the outer
-     * machine fades as it moves beyond the edge of the artwork. */
+    /* Fade the outer machine as it pans beyond the artwork. */
     unsigned left=(unsigned)(32*(1-smooth((p.reading+p.dial)*1.8f))+.5f);
     unsigned right=(unsigned)(32*smooth((452.f-p.gx)/45.f)+.5f);
     if(left) cutout(p.x,p.y,p.h,false,left);
@@ -326,10 +332,126 @@ static void draw(pose_t p)
     scene.pose=p;
 }
 
+/* Decorative waiting animation in a 240-unit machine frame. The scene
+ * clock is independent of the brew timer, machine data and receipt state. */
+static uint32_t brew_color(int r,int g,int b) {
+    return (limit(r,255)<<16)|(limit(g,255)<<8)|limit(b,255);
+}
+static inline float rim(float x,float y,float a,float b) {
+    return (x*x)/(a*a)+(y*y)/(b*b);
+}
+static void draw_jet(float x, float top,float floor_y,float start,float t,float scale,float strength,float offset) {
+    float elapsed=t-start, fall=floor_y-top;
+    if(elapsed<=0 || strength<.01f) return;
+    float wet=glide(elapsed/.22f);
+    if(elapsed<.69f) {
+        float dt=fmodf(elapsed,.34f),v=sat((dt-.14f)/.20f);
+        float drop=top+v*v*fall;
+        float r=1.50f*scale*(.52f+.55f*smooth(dt/.14f));
+        if(v>.01f)ray(x,drop,x,drop-v*r*1.6f,r*1.25f,0x6e2809,strength);
+        dot(x,drop,r+.12f,0x6e2707,strength*wet);
+        dot(x-.3f*r,drop-.4f*r,.70f*scale,0xffbe58,strength*wet);
+        return;
+    }
+    float head=sat((elapsed-.69f)/.24f);
+    float tail=sat((elapsed-5.45f)/.30f);
+    float y0=top+fall*tail*tail,y1=top+fall*head*head;
+    float glow=.5f+.5f*sinf(t*5+offset);
+    if(tail>=1.f)return;
+    float w=scale*(2.7f+.25f*glow);
+    ray(x,y0,x,y1,w+.4f,0x612100,strength);
+    ray(x+.1f*scale,y0+.2f,x+.1f*scale,y1,w*.70f,0xc45d12,strength);
+    ray(x-.24f*scale,y0+.3f,x-.24f*scale,y1,w*.29f,0xffbe50,strength*(.75f+.21f*glow));
+    float h=fmodf(t*2.6f+offset,1.f);
+    if(head>=1 && tail==0) {
+        ray(x-.28f*scale,y0+h*fall,x-.28f*scale,y0+(h+.17f*(1-h))*fall,.84f*scale,0xffdd91,strength*.88f);
+        dot(x,y1,1.5f*scale,0x8d3907,strength);
+        dot(x-.24f*scale,y1,.75f*scale,0xfca83b,strength);
+    }
+}
+static void draw_cup(pose_t p,float t,float opacity)
+{
+    const float scale=p.h/240.f,cx=p.x+143.f*scale,cy=p.y+160.5f*scale;
+    if(opacity<=.01f)return;
+    float time=t-6.f;
+    /* The stream pauses between cycles. Keep the crema in the cup. */
+    float cycle=time>0.f?fmodf(time,8.7f):time;
+    float coffee=smooth((time-.30f)/1.44f);
+    float pulse=smooth(cycle/.5f)*(1-smooth((cycle-5.62f)/.42f));
+    float lit=.37f+.32f*wavy((t-.30f)/2.9f)+.28f*coffee;
+    float beats=.5f+.5f*sinf(time*5.6f);
+    aura(cx,cy-scale*10,scale*50,scale*39,0xffbb61,opacity*lit*.32f);
+    aura(cx,cy+scale*18,scale*49,scale*15,0xffb053,opacity*lit*.38f);
+    // Keep the rim, liquid and foot level as the camera moves.
+    for(int j=(int)(cy-8*scale);j<cy+31*scale;j++) {
+        float y=(j+.5f-cy)/scale;
+        float w=22.7f-.06f*y-.007f*y*y;
+        float warmth=lit*sat(1-y/18.f);
+        for(int i=(int)(cx-39*scale);i<cx+34*scale;i++) {
+            float x=(i+.5f-cx)/scale;
+            float dusk=1.f-rim(x-2,y-23,30,7);
+            if(dusk>0)ink(i,j,0x0e1420,opacity*sat(dusk*1.35f)*.91f);
+            float h=x<-12 && y<18 ? sqrtf(rim(x+24,y-7.6f,8.6f,7.6f)) : 2.f;
+            float handle=sat((1.21f-h)*8)*sat((h-.60f)*7);
+            if(handle>0){
+                int shade=limit((int)(211-y*1.8f+28*cosf((h-.98f)*7)),253);
+                ink(i,j,brew_color(shade,shade+3,shade+6),opacity*handle);
+            }
+            float foot=rim(x,y-21.1f,13.7f,3.38f);
+            if(foot<1.25f) ink(i,j,y>22.f?0x9dabbc:0xe4e6eb,opacity*sat((1.24f-foot)*2.9f));
+            float u=x/w, edge=fabsf(u);
+            float xx=x*x/(21.f*21.f);
+            float end=21.95f-8.7f*xx*xx;
+            if(y>=0 && y<end+.7f && edge<1.07f){
+                float gloss=expf(-((u+.52f)*(u+.52f))*77)*15+expf(-((u-.86f)*(u-.86f))*148)*21;
+                float shade=226-44*u-54*u*u-22*smooth((y-12.f)/9.f)+gloss;
+                float warm=warmth*sat(1-u*u);
+                ink(i,j,brew_color(shade+39*warm,shade+4+14*warm,shade+12-20*warm),opacity*sat((1.f-edge)*scale*w+.5f)*sat(end-y+.5f));
+            }
+            if(fabsf(y)>7.f || fabsf(x)>26.f) continue;
+            float rr=sqrtf(rim(x,y,22.75f,5.92f));
+            if(rr<1.13f) {
+                float f=opacity*sat((1.10f-rr)*5.6f);
+                ink(i,j,y>0 ? 0xfff6df:0xf7fbff,f);
+                float interior=sat((.885f-rr)*10.f);
+                float q=162+57*y/6.f+24*rr;
+                ink(i,j,brew_color(q+26,q+15,q-2),f*interior);
+                float k=rim(x,y-.22f,19.6f,4.76f);
+                if(k<1.2f && coffee>.001f) {
+                    float dx=fabsf(x)-10.f,dy=y-.6f;
+                    float wave=sqrtf(dx*dx+dy*dy*7.f);
+                    float a=.5f+.5f*sinf(wave*1.9f-15*time);
+                    float crema=31*sat(k)+17*sinf(.27f*x+.6f*y+time*3.4f)+22*beats+18*a;
+                    float shine=sat((a-.79f)*5.f)*sat(1-wave/10.f)*pulse;
+                    ink(i,j,brew_color(152+crema+65*shine,64+crema*.85f+52*shine,9+crema*.40f+35*shine),
+                           f*coffee*interior*sat((1.1f-k)*5.f));
+                }
+            }
+        }
+    }
+    float alpha=opacity*(1-smooth((cycle-5.6f)/.18f));
+    draw_jet(cx-10.f*scale,p.y+141.4f*scale,cy+.6f*scale,0,cycle,scale,alpha,.4f);
+    draw_jet(cx+10.f*scale,p.y+137.3f*scale,cy+.6f*scale,.13f,cycle,scale,alpha,1.8f);
+}
+
+/* Save a clean RGB565 patch once at the end of the push. This avoids
+ * resampling the entire machine or accumulating light over previous frames. */
+static void cup_patch(bool restore)
+{
+    for(int y=0;y<CUP_H;y++) {
+        uint16_t *view=scene.pixels+(CUP_Y-Y+y)*W+(CUP_X-X);
+        uint16_t *saved=scene.cup_background+y*CUP_W;
+        if(restore) memcpy(view,saved,CUP_W*sizeof(*view));
+        else memcpy(saved,view,CUP_W*sizeof(*view));
+    }
+}
+
 static void enter(shot_t shot,uint32_t now)
 {
     scene.shot=shot;
     scene.start=scene.pose;
+    scene.cup_from=scene.cup_alpha;
+    scene.settled=false;
     scene.since=scene.next=now;
     scene.active=scene.new_segment=true;
     scene.slow=false;
@@ -456,10 +578,7 @@ bool gbs_scene_step(uint32_t now)
         if(scene.shot==SYNCING && ms>=4100) scene.active=false;
         break;
     case WAITING:
-        /* Hold the last pose without redrawing. Only a real stage change
-         * can move the camera again. The job clock remains independent. */
         p=move(scene.start,brew_head,t/3.20f);
-        if(ms>=3200) scene.active=false;
         break;
     case PULLBACK:
         p=move(scene.start,whole,t/1.42f);
@@ -482,20 +601,39 @@ bool gbs_scene_step(uint32_t now)
         break;
     }
 
-    memcpy(scene.pixels,scene.light,W*H*sizeof(uint16_t));
-    float phase=(now-scene.ring_start)*.001f;
-    read_grinder(phase,p.reading);
-    dial(t,p.dial,locked,elapsed,scene.delta_um10);
-    draw(p);
+    bool patch_only=scene.settled;
+    if(patch_only) {
+        cup_patch(true);
+    } else {
+        memcpy(scene.pixels,scene.light,W*H*sizeof(uint16_t));
+        float phase=(now-scene.ring_start)*.001f;
+        read_grinder(phase,p.reading);
+        dial(t,p.dial,locked,elapsed,scene.delta_um10);
+        draw(p);
+        if(scene.shot==WAITING && ms>=3200) {
+            cup_patch(false);
+            scene.settled=true;
+        }
+    }
+    if(scene.shot==WAITING) {
+        scene.cup_age=t;
+        scene.cup_alpha=scene.cup_from+(1.f-scene.cup_from)*smooth((t-.45f)/1.50f);
+    } else {
+        // Fade from the last rendered cup even when a receipt skips sending.
+        scene.cup_alpha=scene.cup_from*(1.f-smooth((t-.05f)/.43f));
+    }
+    draw_cup(p,scene.cup_age,scene.cup_alpha);
     if(scene.shot==SYNCING || scene.shot==TRANSFER)
         route(t-(scene.shot==TRANSFER?1.16f:1.23f),scene.shot==TRANSFER);
 
     scene.segment_start=scene.new_segment || scene.slow!=slow;
     scene.new_segment=false;
     scene.slow=slow;
-    unsigned fps=slow?10:30;
+    unsigned fps=scene.settled?25:slow?10:30;
     scene.next=scene.since+((ms*fps/1000+1)*1000+fps-1)/fps;
-    lv_area_t area={X,Y,X+W-1,Y+H-1};
+    lv_area_t area=patch_only ?
+        (lv_area_t){CUP_X,CUP_Y,CUP_X+CUP_W-1,CUP_Y+CUP_H-1} :
+        (lv_area_t){X,Y,X+W-1,Y+H-1};
     lv_obj_invalidate_area(scene.view,&area);
     return true;
 }

@@ -154,10 +154,12 @@ the validated S31 application.
 | `ota_1` | `0xa30000` | 5 MiB |
 | `nvs_keys` | `0xf30000` | `0x1000` |
 
-The first installation requires USB and the matching S31 bootloader, partition
-table, OTA metadata, application and first-install NVS. Use the generated
-`flash_args` and IDF flash command for this build, rather than reusing S3
-offsets. Application-only OTA cannot install or change this partition layout.
+The [USB installer](WEB_INSTALLER.md) supplies the matching S31 bootloader at
+`0x2000`, partition table, OTA metadata and application. Power off, hold BOOT
+while powering on, then select the download port. After verification, release
+BOOT and power-cycle normally before connecting to the application CDC port.
+The wizard provisions new devices over USB. A private NVS import is optional
+for migration. For a manual build use that build's `flash_args` with IDF. Application-only OTA cannot install or change this partition layout.
 The development profile is not a certified Secure Boot / Flash Encryption
 deployment.
 

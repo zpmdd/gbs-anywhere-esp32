@@ -4,7 +4,13 @@ This directory is a self-contained ESP-IDF application combining the LamaBuddy
 Hub, Generic WiFi grinder worker and optional native touchscreen. It builds
 from this public checkout without another Hub repository or a second ESP.
 
-Start with [build, provisioning and LAN update instructions](../../docs/INTEGRATED.md).
+Use the [prebuilt USB installer](../../docs/WEB_INSTALLER.md) to install and
+configure any of the six integrated profiles. For development select the
+[board branch and SDK](../../docs/DEVICE_PROFILES.md) first. On `main`,
+`sh tools/build-integrated.sh lcd4b` builds the 4B. On `manes/amoled-175`
+use `sh tools/build-integrated.sh amoled175` for the round screen.
+
+See [build, provisioning and LAN update instructions](../../docs/INTEGRATED.md).
 See [field acceptance](../../docs/RECIPE_FOLLOW_ACCEPTANCE.md) for the tested
 binary and [source provenance](UPSTREAM.md) for import boundaries.
 
@@ -38,7 +44,7 @@ This profile reuses the AMOLED interface and workflow with Mosaico-specific
 display/touch orientation, BMI270, BQ27220 monitoring with verified BSP-profile recovery, ES8311
 audio and USB CDC. It has 16 MB PSRAM and three 5 MiB application partitions in
 16 MB NOR flash. Its initial installation requires its own bootloader,
-`partitions.mosaico.csv`, application and private NVS; never flash an S3 image
+`partitions.mosaico.csv`, application and OTA selector. Set up over USB or import private NVS. Never flash an S3 image
 or change this layout through application-only OTA. Back up the original flash
 first. The BSP detects CoreBoard revision from eFuse and preserves battery
 calibration. The NAND flash is not modified or required.

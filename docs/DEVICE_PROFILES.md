@@ -1,23 +1,28 @@
 # Integrated device builds
 
-Check out the branch for your board. Activate ESP-IDF 5.5.4 for S3 or the
+For prebuilt images and guided pairing, use the [USB installer](WEB_INSTALLER.md).
+For source builds, check out the branch for your board. Activate ESP-IDF 5.5.4 for S3 or the
 [pinned S31 preview](MOSAICO.md) in a separate shell. Run this from the repository root.
 
 ```sh
 sh tools/build-device.sh
 ```
 
-The helper builds the integrated application for that branch. It never flashes
+The helper builds the default integrated application for that branch.
+For **LCD 4B** run `sh firmware/integrated/tools/build-integrated.sh lcd4b`
+on `main` instead. The default `main` helper selects headless. It never flashes
 or provisions a board. The output directories below are under `firmware/integrated/`.
 
 | Board | Branch | Profile | Output directory |
 | --- | --- | --- | --- |
 | ESP32-S3 · Headless | [`main`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) | `headless` | `build-integrated-headless` |
 | LCD 1.69 | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) | `touchscreen` | `build-integrated` |
+| [AMOLED 1.75 round](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/amoled-175/docs/AMOLED175.md) | [`manes/amoled-175`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-175) | `amoled175` | `build-integrated-amoled175` |
 | AMOLED 2.16 | [`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) | `amoled216` | `build-integrated-amoled216` |
 | ESP-Mosaico S31 | [`manes/s31`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) | `mosaico` | `build-integrated-mosaico` |
+| [LCD 4B](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md) | [`main`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) | `lcd4b` | `build-integrated-lcd4b` |
 
-The S3 branches share one firmware source tree. The S31 branch retains its
+The S3 branches share the same workflow. The round profile lives on its own branch. The S31 branch retains its
 own SDK, board support and reference firmware. A plain root `idf.py build`
 selects the separate lightweight companion. Choose the integrated headless
 profile for the full coffee-machine workflow. See [Integrated setup](INTEGRATED.md)
@@ -26,21 +31,22 @@ partition layout. Keep a single active grinder client.
 
 ## Cup workflow
 
-All four integrated profiles use the same sequence for recipe matching,
+The six integrated profiles use the same sequence for recipe matching,
 target confirmation, measured shot data and feedback. After a matching
 acknowledgement, a bounded read checks the grinder spacing. A timeout can
 retry that read once. The feedback is never replayed by the spacing check.
 A missing reading leaves the adjustment unknown while preserving the receipt.
 
-The three screens place device status above the cup and equipment view.
+LCD 1.69, both S3 AMOLED panels and ESP-Mosaico place device status above the cup and equipment view.
 Five workflow nodes, the four weight controls and the two boiler controls
 follow in that order. The camera follows the confirmed workflow state.
 Waiting for a result does not indicate an observed extraction start.
 
-- All screens offer 20, 30 and 36 g plus an adjustable fourth key. Hold the
+- These four screens offer 20, 30 and 36 g plus an adjustable fourth key. Hold the
   fourth key to edit it. LCD users can save 35 g there. The LCD uses native
   240 × 280 text, touch targets and a Wi-Fi indicator in the battery position.
-- The S3 panels reuse the native-resolution equipment cutouts for every move.
+- LCD 4B retains its fixed-orientation RGB layout without camera motion.
+- The animated S3 panels reuse the native-resolution equipment cutouts for every move.
   The extra S31 zoom assets are omitted to keep the existing 4 MiB OTA slots.
   Tight close-ups can look softer. Battery telemetry, sound, rotation, physical
   buttons and sleep behavior depend on the board and available drivers.

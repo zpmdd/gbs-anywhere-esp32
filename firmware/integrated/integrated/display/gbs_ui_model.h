@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "gbs_steam_policy.h"
+#include "gbs_shot.h"
 
 typedef struct {
     bool valid, wifi, grinder, cloud, storage, pairing, active, job, pending, canceling;
@@ -69,6 +70,7 @@ typedef enum { GBS_ACTION_WEIGHT, GBS_ACTION_COFFEE, GBS_ACTION_STEAM,
 
 typedef struct {
     bool valid, configured, connected, control_ready, cached_fresh;
+    gbs_shot_subscription_t subscription;
     char status[32];
     int64_t observed_ms;
     int64_t source_observed_ms;

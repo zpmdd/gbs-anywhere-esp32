@@ -3,6 +3,7 @@
 #include "gbs_round.h"
 #endif
 #include "gbs_ui.h"
+#include "hub_shot_log.h"
 #include "gbs_hub_client.h"
 #include "gbs_smart_steam.h"
 #include "hub_onboarding.h"
@@ -76,10 +77,11 @@ static atomic_uint physical_orientation, panel_wake_restores;
 static atomic_uint variable_weight=40;
 static int64_t last_input;
 static bool manual_sleep;
+static lv_indev_t *pointer_input;
 #ifdef HUB_AMOLED_216
 static bool touch_down;
 static gbs_touch_policy_t touch_policy;
-static lv_indev_t *pointer_input;
+
 static atomic_int touch_last_error;
 static atomic_bool physical_touch_down;
 static atomic_uint touch_idle_reports;
@@ -491,11 +493,8 @@ static void task(void *unused)
     lv_disp_drv_register(&display);
     static lv_indev_drv_t input;
     lv_indev_drv_init(&input); input.type=LV_INDEV_TYPE_POINTER; input.read_cb=read_touch;
-#ifdef HUB_AMOLED_216
+    bool showing_shot=false;
     pointer_input=lv_indev_drv_register(&input);
-#else
-    lv_indev_drv_register(&input);
-#endif
     gbs_ui_init(submit,NULL);
     gbs_ui_set_reader(read_data);
     gbs_ui_set_schedule_submit(submit_schedule);
@@ -597,6 +596,7 @@ static void task(void *unused)
             int64_t started=esp_timer_get_time();
             gbs_ui_machine_t machine; uint32_t request_id; gbs_ui_control_t result;
             if(gbs_hub_read(&machine,&request_id,&result)) {
+                machine.ble.subscription=hub_shot_subscription();
                 gbs_ui_set_machine(&machine);
                 if(request_id) gbs_ui_control_result(request_id,result);
             }
@@ -604,6 +604,13 @@ static void task(void *unused)
                 if(gbs_hub_read_data(i,&data[i])) gbs_ui_set_data(&data[i]);
             next_render=now+250;
             model_us+=esp_timer_get_time()-started; model_updated=true;
+        }
+        gbs_shot_event_t notification;
+        bool visible=gbs_ui_shot_step(hub_shot_next(&notification)?&notification:NULL,now);
+        if(visible!=showing_shot) {
+            lv_indev_reset(pointer_input,NULL);
+            lv_indev_wait_release(pointer_input);
+            showing_shot=visible;
         }
 #ifdef HUB_AMOLED_216
         gbs_button_event_t user_key,boot_key;
@@ -658,7 +665,7 @@ static void task(void *unused)
         }
 #ifdef HUB_EQUIPMENT_SCENE
         drawing_motion=false;
-        if(gbs_scene_active() && backlight && !manual_sleep && !atomic_load(&pending_motion)) {
+        if(!showing_shot && gbs_scene_active() && backlight && !manual_sleep && !atomic_load(&pending_motion)) {
             motion_stats();
             int64_t before=esp_timer_get_time();
             if(gbs_scene_step(lv_tick_get())) {
@@ -711,7 +718,7 @@ static void task(void *unused)
 #endif
         }
 #ifdef HUB_EQUIPMENT_SCENE
-        if(gbs_scene_active() && backlight && !manual_sleep) { pace_motion(previous); continue; }
+        if(!showing_shot && gbs_scene_active() && backlight && !manual_sleep) { pace_motion(previous); continue; }
 #endif
         vTaskDelay(pdMS_TO_TICKS(10));
     }

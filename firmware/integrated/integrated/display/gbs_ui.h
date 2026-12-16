@@ -2,6 +2,8 @@
 #include "gbs_ui_model.h"
 #include "gbs_device.h"
 #include "lvgl.h"
+#include "gbs_shot.h"
+bool gbs_ui_shot_step(const gbs_shot_event_t *event, int64_t now_ms);
 
 typedef enum {
     GBS_PAGE_HOME, GBS_PAGE_LINK, GBS_PAGE_RECORD, GBS_PAGE_TASK,

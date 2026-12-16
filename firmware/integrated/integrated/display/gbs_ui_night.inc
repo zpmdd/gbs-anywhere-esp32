@@ -137,7 +137,7 @@ static void night_glance(gbs_ui_stage_t stage,const char *title,const char *subt
     const lv_font_t *caption_font=confirmed?&gbs_spacing_18:received?&gbs_spacing_16:&gbs_font_16;
     if(confirmed && night_width(caption,caption_font,0)>185) caption_font=&gbs_spacing_16;
     refresh_font(ui.fields[F_GLANCE_CAPTION],caption_font,0);
-    if(ready) {glyph=GBS_ICON_FLOW_WAIT_GRINDER;accent=MUTED;}
+    if(ready && !detail) {glyph=GBS_ICON_FLOW_WAIT_GRINDER;accent=MUTED;}
     refresh_hidden(am_phase_question,!question);
     refresh_hidden(ui.phase_icon,metric||question);
     if(!metric&&!question) {

@@ -230,7 +230,7 @@ static void scene(unsigned n)
             bridge.flow_result_seconds=n==6?bridge.result_seconds:bridge.unconfirmed_seconds;
         }
     }
-    if(n!=0)machine.ble=(gbs_ui_ble_t){.valid=true,.configured=true,.connected=true,.control_ready=true,.observed_ms=10000};
+    if(n!=0)machine.ble=(gbs_ui_ble_t){.valid=true,.configured=true,.connected=true,.control_ready=true,.subscription=SHOT_SUB_READY,.observed_ms=10000};
     machine.scale_connected_known=machine.scale_connected=machine.scale_battery_known=true;
     machine.scale_battery_percent=78; machine.scale_observed_ms=10000;
 #ifdef HUB_AMOLED_216
@@ -1212,7 +1212,7 @@ static void assert_amoled_image_color(int x,int y,uint32_t color)
 static void assert_amoled_ble_color(uint32_t color)
 {
     assert_amoled_image_color(108,23,color);
-    assert_amoled_image_color(147,22,color);
+    assert_amoled_image_color(147,22,color==TEST_OFFLINE?TEST_OFFLINE:0xa6edc4);
 }
 static void amoled_top_status_clock_test(void)
 {
@@ -1247,6 +1247,13 @@ static void amoled_top_status_test(void)
     unsigned controls=requests,reads=data_requests;
     gbs_ui_init(submit,NULL);scene(1);
     assert_amoled_ble_color(TEST_OK);
+    machine.ble.subscription=SHOT_SUB_PENDING;gbs_ui_set_machine(&machine);
+    assert_amoled_image_color(108,23,TEST_OK);assert_amoled_image_color(147,22,0xffc179);
+    machine.ble.subscription=SHOT_SUB_FAILED;gbs_ui_set_machine(&machine);
+    assert_amoled_image_color(108,23,TEST_OK);assert_amoled_image_color(147,22,0xf08f83);
+    machine.ble.connected=false;strcpy(machine.ble.status,"connecting");gbs_ui_set_machine(&machine);
+    assert_amoled_image_color(108,23,0xffc179);assert_amoled_image_color(147,22,TEST_OFFLINE);
+    machine.ble.connected=true;machine.ble.subscription=SHOT_SUB_READY;strcpy(machine.ble.status,"ready");
     machine.ble.control_ready=false;gbs_ui_set_machine(&machine);
     assert_amoled_ble_color(0xffc179);
     machine.ble.connected=false;machine.ble.cached_fresh=true;strcpy(machine.ble.status,"disconnected");
@@ -1254,6 +1261,7 @@ static void amoled_top_status_test(void)
     machine.ble.connected=machine.ble.control_ready=true;strcpy(machine.ble.status,"ready");
     gbs_ui_set_machine(&machine);gbs_ui_tick(24999);assert_amoled_ble_color(TEST_OK);
     gbs_ui_tick(25000);assert_amoled_ble_color(TEST_OFFLINE);
+    assert(find_text(lv_scr_act(),"蓝牙状态未知")&&!find_text_containing(lv_scr_act(),"联动就绪"));
     scene(1);bridge.pairing=true;gbs_ui_set_bridge(&bridge);
     assert_amoled_image_color(36,23,0xf08f83);
     assert_amoled_image_color(322,23,TEST_OK);
@@ -1497,6 +1505,22 @@ static void amoled_wake_readiness_test(const char *directory)
     assert(bounds.y2<281&&bounds.x2<307);
     visible_labels(lv_scr_act());
     if(directory)save_screen(directory,"wake-ready");
+    machine.ble.subscription=SHOT_SUB_PENDING;gbs_ui_set_machine(&machine);paint();
+    assert(find_text(lv_scr_act(),"萃取订阅中")&&!find_text(lv_scr_act(),"联动已就绪"));
+    if(directory)save_screen(directory,"wake-subscribing");
+    machine.ble.subscription=SHOT_SUB_FAILED;gbs_ui_set_machine(&machine);paint();
+    title=find_text(lv_scr_act(),"萃取订阅失败");
+    assert(title && lv_obj_get_style_text_color(title,0).full==lv_color_hex(0xe99d8b).full);
+    assert(find_text(lv_scr_act(),"萃取仪表盘暂不可用") && !find_text(lv_scr_act(),"就绪"));
+    assert(find_text(lv_scr_act(),"目标液重"));
+    visible_labels(lv_scr_act());
+    if(directory)save_screen(directory,"wake-subscription-failed");
+    machine.ble.connected=false;gbs_ui_set_machine(&machine);paint();
+    assert(find_text(lv_scr_act(),"蓝牙未连接")&&!find_text(lv_scr_act(),"萃取订阅失败"));
+    if(directory)save_screen(directory,"wake-ble-offline");
+    machine.ble.connected=true;machine.ble.subscription=SHOT_SUB_READY;gbs_ui_set_machine(&machine);paint();
+    assert(find_text(lv_scr_act(),"联动已就绪")&&!find_text(lv_scr_act(),"萃取仪表盘暂不可用"));
+    machine.ble.subscription=SHOT_SUB_FAILED;gbs_ui_set_machine(&machine);
     assert(!strcmp(bridge.outcome,"canceled")&&gbs_ui_stage(&bridge)==GBS_UI_EXPIRED);
     bridge.cloud_app_check=true;bridge.cloud_policy_required=true;bridge.job=true;bridge.job_deadline_ms=190000;
     strcpy(bridge.flow_job_id,"synthetic-wake-cup");strcpy(bridge.job_id,bridge.flow_job_id);
@@ -1866,7 +1890,7 @@ static void approved_reset(void)
     gbs_ui_init(submit,NULL); scene(1); pending=false;
     machine.weight=machine.dose1=20; machine.coffee=92.8; machine.steam=127;
     machine.ble.valid=machine.ble.configured=machine.ble.connected=machine.ble.control_ready=true;
-    machine.ble.observed_ms=10000;
+    machine.ble.subscription=SHOT_SUB_READY;machine.ble.observed_ms=10000;
     gbs_ui_set_machine(&machine);
 }
 
@@ -2209,12 +2233,61 @@ static void round_review(const char *directory)
 }
 #endif
 
+static void shot_review(const char *dir)
+{
+    unsigned controls=requests,reads=data_requests;
+    gbs_ui_init(submit,NULL);scene(1);
+    machine.weight=machine.dose1=35;
+    machine.ble.subscription=SHOT_SUB_FAILED;
+    gbs_ui_set_machine(&machine);paint();
+    assert(find_text(lv_scr_act(),"萃取订阅失败"));
+    save_screen(dir,"subscription-failed");
+    machine.ble.subscription=SHOT_SUB_READY;
+    gbs_ui_set_machine(&machine);paint();
+    assert(!find_text(lv_scr_act(),"萃取订阅失败"));
+    save_screen(dir,"ready");
+    bridge.job=true;bridge.target_grams=35;bridge.target_seconds=30;
+    bridge.job_deadline_ms=190000;strcpy(bridge.job_id,"demo");
+    strcpy(bridge.phase,"waiting_for_coffee");gbs_ui_set_bridge(&bridge);
+    lv_obj_t *top=lv_layer_top();
+    gbs_shot_event_t e={.kind=SHOT_START,.job=1,.dose=1,.received_ms=11000};
+    assert(gbs_ui_shot_step(&e,e.received_ms) && gbs_ui_keep_awake());
+    e=(gbs_shot_event_t){.kind=SHOT_UPDATE,.received_ms=11400,.seconds=0.4,.grams=242};
+    assert(gbs_ui_shot_step(&e,11400) && !find_text(top,"242.0"));
+    save_screen(dir,"tare");
+    for(int i=1;i<=30;i++) {
+        e=(gbs_shot_event_t){.kind=SHOT_UPDATE,.received_ms=11000+1000*i,.seconds=i,
+            .grams=i<5?0:i<=8?(i-4)*1.1:4.4+(i-8)*1.35};
+        assert(gbs_ui_shot_step(&e,e.received_ms));
+        if(i==21) {
+            assert(gbs_ui_shot_step(NULL,32400));
+            save_screen(dir,"flow");check_glyphs(top);visible_labels(top);
+            assert(find_text(top,"21.4")&&find_text(top,"实时流速"));
+        }
+    }
+    e.kind=SHOT_VALVE_OFF;e.received_ms+=600;
+    assert(gbs_ui_shot_step(&e,e.received_ms) && find_text(top,"确认重量"));
+    save_screen(dir,"settling");
+    e.kind=SHOT_STOP;e.grams=35.1;e.target_grams=35;e.received_ms+=1700;
+    assert(gbs_ui_shot_step(&e,e.received_ms));
+    assert(gbs_ui_shot_step(NULL,44000));
+    save_screen(dir,"done");check_glyphs(top);visible_labels(top);
+    assert(find_text(top,"35.1") && find_text(top,"峰值流速"));
+    assert(!gbs_ui_shot_step(NULL,49000));
+    e=(gbs_shot_event_t){.kind=SHOT_START,.job=1,.received_ms=50000};
+    assert(!gbs_ui_shot_step(&e,e.received_ms));
+    e.kind=SHOT_VALVE_OFF;e.seconds=3.7;e.received_ms+=3700;
+    assert(!gbs_ui_shot_step(&e,e.received_ms));
+    assert(controls==requests && reads==data_requests && gbs_ui_page()==GBS_PAGE_HOME);
+}
+
 int main(int argc,char **argv)
 {
     bool review=argc>2&&!strcmp(argv[1],"--review");
     bool approved=argc>2&&!strcmp(argv[1],"--approved-review");
     bool workflow=argc>2&&!strcmp(argv[1],"--workflow-review");
-    bool test=workflow||review||approved||(argc>1 && !strcmp(argv[1],"--self-test"));
+    bool shot=argc>2&&!strcmp(argv[1],"--shot-review");
+    bool test=shot||workflow||review||approved||(argc>1 && !strcmp(argv[1],"--self-test"));
     self_testing=test;
     SDL_SetMainReady(); assert(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0);
     SDL_Window *window=SDL_CreateWindow("GbS Touch - SYNTHETIC DATA - 0: unavailable, 1-8: scenarios",SDL_WINDOWPOS_CENTERED,
@@ -2229,6 +2302,7 @@ int main(int argc,char **argv)
     gbs_ui_init(submit,NULL); scene(1);
     gbs_ui_set_reader(read_data); gbs_ui_set_schedule_submit(submit_schedule);
     if(test) {
+        if(shot) {shot_review(argv[2]);SDL_Quit();return 0;}
 #ifdef HUB_EQUIPMENT_SCENE
         if(workflow) {workflow_review(argv[2]);SDL_Quit();return 0;}
 #endif

@@ -27,6 +27,9 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "hub_ble.h"
+#ifdef HUB_GRINDER
+#include "hub_shot_log.h"
+#endif
 #include "hub_api_v2.h"
 #include "hub_cloud.h"
 #include "hub_cloud_websocket.h"
@@ -1338,6 +1341,19 @@ static esp_err_t ble_state_handler(httpd_req_t *req)
     }
     return hub_routes_send_json(req, hub_state_ble_state_json());
 }
+
+#ifdef HUB_GRINDER
+static esp_err_t shot_log_handler(httpd_req_t *req)
+{
+    if (require_authorized(req) != ESP_OK) return ESP_OK;
+    char *body = hub_shot_page(query_int_value(req, "after", 0, 0, INT32_MAX));
+    if (!body) return hub_routes_send_service_unavailable(req, "Shot log unavailable.");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = hub_routes_send_json(req, body);
+    cJSON_free(body);
+    return err;
+}
+#endif
 
 static esp_err_t ble_diagnostics_handler(httpd_req_t *req)
 {
@@ -2713,6 +2729,9 @@ static const hub_http_route_t HUB_HTTP_ROUTES[] = {
     {"/diagnostics/slow-cloud-reads", HTTP_GET, slow_cloud_reads_handler, false},
     {"/diagnostics/slow-cloud-reads/refresh", HTTP_POST, slow_cloud_reads_refresh_handler, false},
     {"/diagnostics/ble", HTTP_GET, ble_diagnostics_handler, false},
+#ifdef HUB_GRINDER
+    {"/diagnostics/ble/shots", HTTP_GET, shot_log_handler, false},
+#endif
     {"/diagnostics/ble/validate-read", HTTP_POST, ble_validate_read_handler, false},
     {"/diagnostics/ble/full-read", HTTP_POST, ble_full_read_handler, false},
     {"/diagnostics/ble/notify-probe", HTTP_POST, ble_notify_probe_handler, false},

@@ -439,20 +439,25 @@ static void amoled_refresh(void)
 #ifndef HUB_AMOLED_216
     if(!am_top) return;
 #endif
+    const gbs_ui_ble_t *ble=&ui.machine.ble;
+    bool ble_fresh=!gbs_ui_ble_is_stale(ble,ui.now)&&ble->configured;
+    bool connected=ble_fresh&&ble->connected;
+    bool subscribed=connected&&ble->subscription==SHOT_SUB_READY;
+    bool subscription_failed=connected&&ble->subscription==SHOT_SUB_FAILED;
     if(am_top) {
         bool known=ui.bridge.valid&&ui.bridge.observed_ms>0&&ui.now>=ui.bridge.observed_ms&&ui.now-ui.bridge.observed_ms<GBS_UI_MACHINE_FRESH_MS;
         uint32_t grinder=!known?AM_OFFLINE:ui.bridge.pairing?AM_ERROR:ui.bridge.grinder?GREEN:ui.bridge.wifi&&ui.bridge.retry_at_ms>ui.now?WARN:AM_OFFLINE;
         uint32_t cloud=!known||!ui.bridge.wifi?AM_OFFLINE:ui.bridge.cloud?GREEN:WARN;
         refresh_color(ui.grinder_icon,LV_STYLE_IMG_RECOLOR,lv_color_hex(grinder),0);
         refresh_color(ui.cloud_icon,LV_STYLE_IMG_RECOLOR,lv_color_hex(cloud),0);
-        const gbs_ui_ble_t *ble=&ui.machine.ble;
         uint32_t machine=AM_OFFLINE;
-        if(!gbs_ui_ble_is_stale(ble,ui.now)&&ble->configured) {
+        if(ble_fresh) {
             if(ble->connected)machine=ble->control_ready?GREEN:WARN;
             else if(!strcmp(ble->status,"scanning")||!strcmp(ble->status,"connecting")||!strcmp(ble->status,"authenticating")||!strcmp(ble->status,"confirmation_pending"))machine=WARN;
         }
         refresh_color(am_machine,LV_STYLE_IMG_RECOLOR,lv_color_hex(machine),0);
-        refresh_color(am_ble,LV_STYLE_IMG_RECOLOR,lv_color_hex(machine),0);
+        uint32_t bluetooth=!connected?AM_OFFLINE:subscribed?0xa6edc4:subscription_failed?AM_ERROR:WARN;
+        refresh_color(am_ble,LV_STYLE_IMG_RECOLOR,lv_color_hex(bluetooth),0);
     }
     bool scale_fresh=ui.machine.scale_connected_known&&!ui.machine.scale_stale&&!gbs_ui_scale_is_stale(&ui.machine,ui.now);
     bool scale_online=scale_fresh&&ui.machine.scale_connected;
@@ -694,6 +699,15 @@ static void amoled_refresh(void)
         detail=ui.control>=GBS_UI_CONTROL_FAILED;
     }
     if(closing) {title="正在结束本杯";subtitle=timed_out?"本杯超时 · 尚无有效结果":"正在结束任务 · 等待确认";caption=timed_out?"本杯剩余":"取消剩余";color=GOLD;}
+    // Replace only the idle readiness message. A live job or manual action takes priority.
+    if(stage==GBS_UI_READY && !manual && !ui.bridge.job && !subscribed) {
+        title=!ble_fresh?"蓝牙状态未知":!connected?"蓝牙未连接":subscription_failed?"萃取订阅失败":"萃取订阅中";
+        subtitle=connected&&!subscription_failed?"等待咖啡机确认":"萃取仪表盘暂不可用";
+        caption=subscription_failed?"请检查连接":"等待连接";
+        glyph=subscription_failed?GBS_ICON_FLOW_ALERT:GBS_ICON_FLOW_CLOCK;
+        color=subscription_failed?RED:WARN;
+        detail=true;
+    }
 #ifdef HUB_EQUIPMENT_SCENE
     night_glance(stage,title,subtitle,caption,glyph,color,detail,manual,closing,timed_out,recipe,startup||app_check);
 #else
@@ -701,7 +715,7 @@ static void amoled_refresh(void)
     bool recovery=(startup||app_check)&&!manual;
     refresh_font(ui.fields[F_GLANCE_STAGE],headline,0);
     lv_obj_set_y(ui.fields[F_GLANCE_STAGE],amoled_text_y(headline,recovery?218:234));
-    refresh_color(ui.fields[F_GLANCE_STAGE],LV_STYLE_TEXT_COLOR,lv_color_hex(recovery?color:TEXT),0);
+    refresh_color(ui.fields[F_GLANCE_STAGE],LV_STYLE_TEXT_COLOR,lv_color_hex(recovery||detail?color:TEXT),0);
     set(F_GLANCE_STAGE,title);set(F_GLANCE_PATH,subtitle);
     const lv_font_t *subfont=stage==GBS_UI_RECEIVED&&!manual?&gbs_font_15:&gbs_font_16;
     refresh_font(ui.fields[F_GLANCE_PATH],subfont,0);lv_obj_set_y(ui.fields[F_GLANCE_PATH],amoled_text_y(subfont,recovery?246:270));

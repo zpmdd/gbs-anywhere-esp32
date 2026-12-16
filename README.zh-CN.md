@@ -2,26 +2,13 @@
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
-> **S31 recipe weights (2026-12-08).** Each new grind checks the machine's current
-> A/B presets against that recipe's target. [What changed and field results](docs/MOSAICO.md#recipe-weight-field-comparison)
->
-> **S31 update (2026-11-01):** build `96c43cd7` passed physical sleep/wake
-> readiness and one real 20 g recipe-follow cup, with acknowledged 19.4 g / 38.148 s
-> feedback. See [recovery screens](docs/GALLERY.md#s31-wake-recovery--480--480)
-> and [exact-build evidence](docs/MOSAICO.md#wake-readiness-on-the-home-screen).
->
-> **New hardware support (2026-10-28):** experimental ESP-Mosaico / ESP32-S31
-> support is on [`manes/s31`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31).
-> See the [Mosaico guide](docs/MOSAICO.md) for its 480 × 480 display, 16 MB PSRAM,
-> separate SDK and validation limits. The overview below retains its earlier S3 scope.
+# gbs-anywhere ESP32
 
-# gbs-anywhere ESP32-S3
-
-**用一块 ESP32-S3，连接磨豆机、咖啡机和每天的咖啡流程。**
+**用一块 ESP32-S3 或 ESP32-S31，连接磨豆机、咖啡机和每天的咖啡流程。**
 
 [![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
 [![许可证：AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-53694d)](LICENSE)
-[![平台：ESP32-S3](https://img.shields.io/badge/platform-ESP32--S3-53694d)](docs/COMPATIBILITY.md)
+[![平台：ESP32-S3 / ESP32-S31](https://img.shields.io/badge/platform-ESP32--S3%20%2F%20ESP32--S31-53694d)](docs/COMPATIBILITY.md)
 [![状态：实验性](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
 
 <picture>
@@ -29,13 +16,17 @@
   <img src="docs/images/project-cover.png" alt="AMOLED 原生控制界面，使用合成演示数据渲染。">
 </picture>
 
-[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · **ESP-Mosaico S31**
+**[下载本地刷机包 ZIP](https://github.com/zpmdd/gbs-anywhere-esp32/archive/refs/heads/manes/web-installer.zip)** · [USB 安装指南](docs/WEB_INSTALLER.md) · [网站源码](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/web-installer)
+
+六款集成固件共用中文向导。收到站点链接的用户可凭访问码在线安装。本地版自带固件和串口工具，只需 Python 3.9 以上和电脑 Chrome 或 Edge，无需访问码。
+
+[S3 N8R8](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 1.75](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-175) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) · [LCD 4B](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md)
 
 `manes/s31` · `sh firmware/integrated/tools/build-integrated.sh mosaico`
 
-[Integrated device builds](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
+[分支与编译方法](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 
-将 Mahlkönig 的 Generic WiFi 磨豆反馈与 La Marzocco Cloud 集成运行在 ESP32-S3 上，
+将 Mahlkönig 的 Generic WiFi 磨豆反馈与 La Marzocco Cloud 集成运行在 ESP32-S3 或 ESP32-S31 上，
 日常使用无需电脑、Docker 或 NAS 常开。可选择小巧的无屏反馈桥，也可使用集成咖啡机控制、
 配方跟随和局域网升级的触摸屏版本。首次配对与配置需要电脑。
 
@@ -45,6 +36,8 @@
 > La Marzocco Cloud；反馈已接收不等于磨豆机必然调整，是否调整由磨豆机决定。
 
 ## 从磨豆到结果回传
+
+下表以启用联名秤和配方跟随为例。没有联名秤时可选仅时间回传，设备仍需匹配本杯目标重量。智能蒸汽可配置两个时段和时区。
 
 | 步骤 | 设备完成的工作 |
 | --- | --- |
@@ -86,7 +79,10 @@ AMOLED 专属功能的公开源码位于
 | 板卡／构建 | 屏幕 · Flash／PSRAM | 源码位置 | 当前验证状态 |
 | --- | --- | --- | --- |
 | **Waveshare ESP32-S3-Touch-LCD-1.69** 集成版 | 240 × 280 · 16 MB／8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · `touchscreen` | 已有触摸、双向配方跟随实杯、OTA 和秤开／关状态验证。 |
-| **Waveshare ESP32-S3-Touch-AMOLED-2.16** 集成版 | 480 × 480 · 16 MB／8 MB | AMOLED 分支 · `amoled216` | 已有旋转与触摸、PWR 开关机、电量保留和实杯验证；最新显示修正版仍待跨杯实测。 |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | 466 × 466 · 16 MB / 8 MB | [`manes/amoled-175`](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/amoled-175/docs/AMOLED175.md) · `amoled175` | 圆屏已完成编译和模拟器检查，待上板。 |
+| **Waveshare ESP32-S3-Touch-AMOLED-2.16** 集成版 | 480 × 480 · 16 MB／8 MB | [`manes/amoled-216`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · `amoled216` | 已有旋转与触摸、PWR 开关机、电量保留和实杯验证；最新显示修正版仍待跨杯实测。 |
+| **Waveshare ESP32-S3-Touch-LCD-4B** | 480 × 480 · 16 MB / 8 MB | [`main`](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md) · `lcd4b` | RGB 方屏测试版。早期版本有回传成功反馈，黑屏问题待查。 |
+| **ESP-Mosaico ESP32-S31** | 480 × 480 · 16 MB / 16 MB | [`manes/s31`](docs/MOSAICO.md) · `mosaico` | 早期版本已验证唤醒与实杯回传。 |
 | **ESP32-S3 无屏轻量版** | 8 MB／8 MB octal | `main` · 根目录应用 | 已有反馈移植版本的实机证据，须区分具体构建。 |
 | **ESP32-S3 无屏集成版** | 8 MB／8 MB octal | `main` · `headless` | 本地构建检查通过，独立板卡实测待完成。 |
 | **1.69 英寸外接 Hub 预览版** | 240 × 280 · 16 MB／8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · 根目录 `GBS_TOUCHSCREEN=ON` | 已做模拟器与客户端验证，需要另一台 Hub。 |
@@ -103,11 +99,10 @@ AMOLED 专属功能的公开源码位于
 
 ## 开始使用
 
-1. 选择与板卡匹配的构建和 ESP-IDF 工具链。
-2. 使用上游桌面版本完成首次配对，保存集成并导出私有配置。
-3. 停止旧客户端，同一个磨豆机身份只保留一个工作实例。
-4. 按对应指南构建和首次配置；新导入配置默认处于监测模式。
-5. 等待连接与任务基线就绪，核对目标液重后再制作新的一杯。
+1. 解压整个 ZIP。Windows 双击 `start-installer.cmd`，macOS 双击 `start-installer.command`。也可在解压目录执行 `python3 installer/serve.py`，Windows 使用 `py -3 installer/serve.py`。
+2. 用电脑 Chrome 或 Edge 打开 [本地向导](http://127.0.0.1:8765/)。备份原程序，只接一台设备，按板背完整型号选择。网页无法自动区分同芯片的屏幕。已安装用户可直接连接。
+3. 安装后正常重启，重新连接确认版本。按向导设置 Wi-Fi、辣妈账号、咖啡机、联名秤、磨豆机、日志和蒸汽。没有秤就关闭秤相关功能。无屏和 1.69 会跳过声音步骤。
+4. 配对前停止旧 ESP、电脑和 Docker 上的 GbS 客户端。核对配对码后按提示等待，首次磨豆后先核对目标液重再萃取。故障时从网页右上角进入 USB 诊断。
 
 | 使用目标 | 对应指南 |
 | --- | --- |
@@ -119,7 +114,7 @@ AMOLED 专属功能的公开源码位于
 集成 LCD 版本使用 ESP-IDF **5.5.4**：
 
 ```sh
-git clone https://github.com/zpmdd/gbs-anywhere-esp32.git
+git clone --branch manes/lcd-169 https://github.com/zpmdd/gbs-anywhere-esp32.git
 cd gbs-anywhere-esp32
 . "$HOME/esp/esp-idf/export.sh"
 cd firmware/integrated
@@ -135,11 +130,12 @@ sh tools/build-integrated.sh touchscreen
 | 界面／文档 | 当前语言 |
 | --- | --- |
 | **项目介绍** | [English](README.md)、[简体中文](README.zh-CN.md)、[Deutsch](README.de.md) |
+| **USB 安装与配置向导** | 简体中文，含本地诊断、按型号引导和分步确认。 |
 | **轻量版网页状态页** | 英语、德语、法语、意大利语、日语、韩语、简体中文、繁体中文 |
 | **LCD／AMOLED 原生屏幕** | 当前使用中文标签，网页的 8 种翻译不等于原生屏幕也有 8 种语言。 |
 | **详细技术指南** | 英文，欢迎补充翻译与修正。 |
 
-网页会跟随浏览器语言，也可手动切换并记住选择。翻译内置于固件，不需要在线翻译服务。
+轻量版状态页会跟随浏览器语言，也可手动切换并记住选择。翻译内置于固件，不需要在线翻译服务。
 
 ## 验证、参与与许可证
 

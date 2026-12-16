@@ -1,5 +1,15 @@
 # Changelog
 
+## Web Serial installation for six boards - 2026-12-16
+
+- [Install from USB](docs/WEB_INSTALLER.md) using the hosted service or a ZIP
+  with a loopback server, pinned images, Web Serial library and local diagnostics.
+- Verify image and flash checksums, confirm unexpected partition changes,
+  then check the running model and application digest after reconnecting.
+- Use native USB and BOOT for the `main` headless profile. Restore the `main`
+  LCD 4B build and increase the `manes/s31` CDC transmit buffer.
+- Keep the single-client rule. Field evidence remains tied to the tested builds.
+
 ## S31 grinder-follow standby and smart steam - 2026-12-11
 
 - Add **Follow grinder** to the S31 display settings. When the paired grinder

@@ -1,9 +1,12 @@
 # Development progress
 
-Updated 2026-12-08. The integrated firmware now has an ESP-Mosaico ESP32-S31
-profile alongside the existing S3 profiles. Current development is on
-[`manes/s31`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31);
-`main` and the older AMOLED branch retain their recorded scopes. All variants
+Updated 2026-12-16. The [device branches](DEVICE_PROFILES.md) now supply
+six integrated profiles to a single [USB installer](WEB_INSTALLER.md).
+The local package contains prebuilt images, browser code and a loopback server.
+The headless image accepts setup over native USB with physical BOOT confirmation.
+S31 uses an expanded USB transmit buffer. The 4B compile fix restores its
+existing RGB interface. Per-board real USB installation, power cycles and
+cup acceptance are separate checks for these exact binaries. All variants
 remain experimental. The results below distinguish local checks, named field
 builds and the remaining hardware gates.
 
@@ -125,7 +128,7 @@ See the [exact-build status](AMOLED216.md#validation-status-2026-10-23).
 | Initial provisioning | Imported identity starts in monitor mode. Actual NVS generation is tested at both touchscreen/headless sizes, with private file permissions and no credential echo. |
 | Build portability | S3 integrated manifests pin ESP-IDF 5.5.4; Mosaico uses 6.2 preview. Host checks locate cJSON in IDF 5 or the IDF 6 managed dependency. The older 5.5.0 image lacks a required WebSocket transport API. |
 | CI configuration | The [workflow](../.github/workflows/ci.yml) retains the root S3 builds, adds S3 AMOLED to the IDF 5.5.4 integrated job, and adds a separate S31 job pinned to the validated IDF revision. Check [the branch's hosted runs](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml?query=branch%3Amanes%2Fs31) for the result of a specific commit; local and remote results remain separate evidence. |
-| Production release/security | Still experimental. No general firmware release, armed eFuse tool or security-gate certification is part of this publication. |
+| Production release/security | Still experimental. The USB distribution has no production certification or armed eFuse tool. |
 
 The S3 integrated CI job includes host and crypto checks, LCD/AMOLED simulator
 self-tests and `touchscreen`, `headless` and `amoled216` firmware builds. The
@@ -188,4 +191,4 @@ reviewed differences, detailed in [UPSTREAM.md](UPSTREAM.md).
 The integrated import keeps the deployed source layout and attribution. Later
 shared scale-cache maintenance is separate from the archived runtime. See its
 [source boundary](../firmware/integrated/UPSTREAM.md). No private configuration,
-certificates, device identities, raw logs or firmware binaries are published.
+certificates, device identities or raw logs are published. Prebuilt images live on `manes/web-installer`.

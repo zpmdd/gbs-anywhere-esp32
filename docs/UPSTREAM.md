@@ -138,8 +138,9 @@ upstream commits beyond this review.
 ## Changes relevant to this companion
 
 - PR15 leaves a grinder silent for three minutes after an unanswered
-  pairing-status request. Initial pairing remains a desktop task; the S3 imports
-  that identity and must be stopped throughout any future pairing/recovery.
+  pairing-status request. The lightweight root application imports a desktop
+  identity and must remain stopped during pairing recovery. Integrated builds
+  can pair directly through [USB setup](WEB_INSTALLER.md).
 - The final fix treats an accept response saying the job is no longer listed as
   possibly already taken, so a pending result survives a lost accept reply. The C
   worker also had a window where a result arrived before job-list reconciliation

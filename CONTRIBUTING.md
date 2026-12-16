@@ -1,5 +1,7 @@
 # Contributing
 
+For installer contributions use [the installer branch](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/web-installer) and its [test and packaging guide](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/web-installer/installer/README.md). Submit board changes on the [matching hardware branch](docs/DEVICE_PROFILES.md).
+
 Thanks for helping improve this experimental ESP32 companion.
 [Choose a build](docs/COMPATIBILITY.md) before changing board-specific code.
 The Rust desktop application is maintained separately at

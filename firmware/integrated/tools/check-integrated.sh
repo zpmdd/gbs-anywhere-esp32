@@ -22,6 +22,10 @@ for name in logic worker pairing display_model device_policy mosaico_battery sca
    $sources "integrated/tests/test_$name.c" build-integrated-host/cJSON.o -lm -o "build-integrated-host/test_$name"
  "build-integrated-host/test_$name" integrated/tests/fixtures
 done
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -DHUB_AMOLED_175=1 \
+    -I integrated/display integrated/display/gbs_device_policy.c integrated/tests/test_round.c \
+    -lm -o build-integrated-host/test_round
+build-integrated-host/test_round
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g -DHUB_GRINDER=1 \
     -I integrated/tests/stubs -I main -I integrated/main -I "$json_dir" \
     integrated/main/logic.c main/hub_grinder_standby.c integrated/tests/test_worker.c \

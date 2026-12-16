@@ -1073,6 +1073,11 @@ static void refresh_num(lv_obj_t *obj,lv_style_prop_t prop,int32_t number,lv_sty
     lv_obj_set_local_style_prop(obj,prop,(lv_style_value_t){.num=number},selector);
 }
 
+#ifdef HUB_AMOLED_175
+static bool round_building;
+#include "gbs_ui_round.inc"
+#endif
+
 static void refresh_font(lv_obj_t *obj,const lv_font_t *font,lv_style_selector_t selector)
 {
     lv_style_value_t old;
@@ -1446,7 +1451,13 @@ static void render(void)
 #ifdef HUB_AMOLED_216
     fallback_heading=fallback_back=NULL;
 #endif
+#ifdef HUB_AMOLED_175
+    round_building=true;
+#endif
     render_content();
+#ifdef HUB_AMOLED_175
+    round_building=false;
+#endif
 #ifdef HUB_AMOLED_216
     if(!ui.native_layout) {
         lv_obj_update_layout(lv_scr_act());
@@ -1465,12 +1476,32 @@ static void render(void)
         }
         if(ui.body) {lv_obj_set_pos(ui.body,28,92);lv_obj_set_size(ui.body,424,372);}
     }
+#ifdef HUB_AMOLED_175
+    if(ui.page!=GBS_PAGE_HOME || !ui.native_layout) {
+        lv_obj_update_layout(lv_scr_act());
+        round_layout(lv_scr_act());
+        // Position dynamic values in final pixels, after fitting the template.
+        if(ui.native_layout) {
+            lv_obj_update_layout(lv_scr_act());
+            amoled_refresh();
+            amoled_details_refresh();
+        }
+    }
+#endif
     if(ui.preference_notice_until>ui.now) {
+#ifdef HUB_AMOLED_175
+        ui.preference_toast=box(lv_scr_act(),87,308,292,54,SURFACE);
+#else
         ui.preference_toast=box(lv_scr_act(),28,396,424,68,SURFACE);
+#endif
         lv_obj_add_flag(ui.preference_toast,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_border_width(ui.preference_toast,1,0);
         lv_obj_set_style_border_color(ui.preference_toast,lv_color_hex(GOLD),0);
+#ifdef HUB_AMOLED_175
+        lv_obj_t *notice=label(ui.preference_toast,ui.preference_notice,8,0,276,&gbs_font_18,TEXT);
+#else
         lv_obj_t *notice=label(ui.preference_toast,ui.preference_notice,8,0,408,&gbs_font_24,TEXT);
+#endif
         centered(notice); lv_obj_center(notice);
     }
 #else
@@ -1719,6 +1750,9 @@ static void refresh(void)
     }
     snprintf(text, sizeof(text), "内部空闲  %u KiB\n最大连续块  %u KiB", ui.bridge.free_internal / 1024, ui.bridge.largest_internal / 1024);
     set(F_MEMORY, text);
+#ifdef HUB_AMOLED_175
+    if(round_building && ui.native_layout && ui.page!=GBS_PAGE_HOME) return;
+#endif
     amoled_refresh();
 #ifdef HUB_AMOLED_216
     amoled_details_refresh();

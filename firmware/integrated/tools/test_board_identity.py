@@ -15,6 +15,8 @@ def main():
          ['lamabuddy-esp32s3-lcd4b', 'esp32s3', 'lamabuddy-lcd4b', 'esp32-s3']),
         (['HUB_MOSAICO', 'HUB_AMOLED_216', 'HUB_TOUCHSCREEN', 'HUB_GRINDER'],
          ['lamabuddy-esp32s31-mosaico', 'esp32s31', 'lamabuddy-mosaico', 'esp32-s31']),
+        (['HUB_AMOLED_175', 'HUB_AMOLED_216', 'HUB_TOUCHSCREEN', 'HUB_GRINDER'],
+         ['lamabuddy-esp32s3-amoled175', 'esp32s3', 'lamabuddy-amoled175', 'esp32-s3']),
         (['HUB_AMOLED_216', 'HUB_TOUCHSCREEN', 'HUB_GRINDER'],
          ['lamabuddy-esp32s3-amoled216', 'esp32s3', 'lamabuddy-amoled216', 'esp32-s3']),
         (['HUB_TOUCHSCREEN', 'HUB_GRINDER'],

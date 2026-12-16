@@ -2,7 +2,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include "esp_err.h"
-#ifdef HUB_AMOLED_216
+#ifdef HUB_AMOLED_175
+#define GBS_DISPLAY_WIDTH 466
+#define GBS_DISPLAY_HEIGHT 466
+#elif defined(HUB_AMOLED_216)
 #define GBS_DISPLAY_WIDTH 480
 #define GBS_DISPLAY_HEIGHT 480
 #else

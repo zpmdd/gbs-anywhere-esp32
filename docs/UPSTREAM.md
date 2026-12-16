@@ -1,5 +1,12 @@
 # Upstream comparison and validation
 
+## Local additions · 2026-12-16
+
+The [Mini R observer](LIVE_SHOTS.md), native shot dial and integrated
+USB distribution are local ESP-IDF features. The desktop protocol reviews
+below refer to the dated upstream revisions. See [build evidence](PROGRESS.md)
+for the scope of device testing.
+
 ## Current scoped port: 2026-11-06
 
 Reviewed upstream `main` at

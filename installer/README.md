@@ -8,6 +8,13 @@ The server verifies all six manifests and 24 images, serves a fixed list of
 assets, and accepts only the loopback host. Python 3.9+ is sufficient.
 Use the full branch ZIP. A single copied HTML file cannot provide USB setup.
 
+## Verify a newly installed device
+
+Check the model and the ELF prefix against the [firmware table](../docs/PROGRESS.md#usb-firmware-set).
+For a Mini R, check Bluetooth readiness and the machine's scale before a normal
+brew. See the [shot checklist](../docs/LIVE_SHOTS.md) and [screens](../docs/GALLERY.md).
+The local ZIP and any independently hosted export can have different versions.
+
 ## Distribution layout
 
 - `boards.json` lists the exact source revisions and model IDs. Each revision

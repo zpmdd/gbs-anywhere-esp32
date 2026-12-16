@@ -68,6 +68,15 @@ including PRs [57](https://github.com/Skamba/gbs-anywhere/pull/57),
 were still unreleased at review time. Successful pairing is not evidence that a
 particular grinder firmware supports unattended first-time pairing.
 
+## Check the first brew
+
+After reconnecting, verify the [board and USB version](PROGRESS.md#usb-firmware-set).
+Wait for the normal ready heading and the green Bluetooth icon. A subscription
+warning means live observation is unavailable or still starting. Check the scale
+on the machine and brew a normal coffee. Avoid empty shots with a connected
+scale. The [shot guide](LIVE_SHOTS.md) explains the dial, rinse delay and
+the difference between measured grams and a confirmed grinder receipt.
+
 ## What the evidence covers
 
 The S31 workflow is the reference. Earlier testing on AMOLED 2.16 covered

@@ -6,6 +6,9 @@
 #include "hub_grinder.h"
 #include "hub_command_coordinator.h"
 #include "hub_version.h"
+#ifndef HUB_TOUCHSCREEN
+#include "driver/gpio.h"
+#endif
 #include "gbs_smart_steam.h"
 #ifdef HUB_AMOLED_216
 #include "gbs_board_amoled216.h"
@@ -152,9 +155,23 @@ static esp_err_t finish(const cJSON *j)
     return err;
 }
 
+#ifndef HUB_TOUCHSCREEN
+// GPIO0 is the BOOT key on the supported native USB headless profile.
+// An explicit request and local physical presence are both required.
+static esp_err_t open_with_boot(void)
+{
+    if (gpio_get_level(GPIO_NUM_0) != 0) return ESP_ERR_NOT_ALLOWED;
+    hub_onboarding_open();
+    return ESP_OK;
+}
+#endif
+
 static esp_err_t dispatch(const char *cmd, const cJSON *j, cJSON **out)
 {
     if (!strcmp(cmd, "status")) { *out = status(); return *out ? ESP_OK : ESP_ERR_NO_MEM; }
+#ifndef HUB_TOUCHSCREEN
+    if (!strcmp(cmd, "open_with_boot")) return open_with_boot();
+#endif
     if (!hub_onboarding_active()) return ESP_ERR_NOT_ALLOWED;
     if (!strcmp(cmd, "wifi")) {
         const char *ssid = string(j, "ssid"), *pass = string(j, "password");
@@ -261,6 +278,14 @@ esp_err_t hub_onboarding_start(void)
     }
     nvs_close(nvs);
     if (err != ESP_OK) return err;
+#ifndef HUB_TOUCHSCREEN
+    const gpio_config_t key = {
+        .pin_bit_mask = 1ULL << GPIO_NUM_0, .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE, .intr_type = GPIO_INTR_DISABLE,
+    };
+    err = gpio_config(&key);
+    if (err != ESP_OK) return err;
+#endif
     if (!done) hub_onboarding_open();
     // Reuse the idle grinder owner and its internal stack; never reserve a second TLS task.
     line = calloc(1, 4096);

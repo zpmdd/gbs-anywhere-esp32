@@ -27,6 +27,10 @@ PREFIX=r'''
 typedef int esp_err_t;
 #define ESP_OK 0
 #define ESP_FAIL -1
+#define ESP_ERR_NOT_ALLOWED 5
+#define GPIO_NUM_0 0
+static int key_level=1;
+static int gpio_get_level(int pin){assert(pin==0);return key_level;}
 #define ESP_ERR_INVALID_ARG 1
 #define ESP_ERR_NO_MEM 2
 #define ESP_ERR_INVALID_RESPONSE 3
@@ -79,7 +83,9 @@ static esp_err_t dispatch(const char *cmd,const cJSON *j,cJSON **out){(void)cmd;
 '''
 SUFFIX=r'''
 int main(void){
- clock_us=1000000;hub_onboarding_open();assert(hub_onboarding_active());
+ clock_us=1000000;
+ assert(open_with_boot()==ESP_ERR_NOT_ALLOWED&&!hub_onboarding_active());
+ key_level=0;assert(open_with_boot()==ESP_OK&&hub_onboarding_active());key_level=1;
  uint32_t deadline=atomic_load(&window_until_ms);
  clock_us=599000000;dispatch_result=ESP_OK;
  input="@GBS {\"id\":1,\"cmd\":\"status\"}\n";hub_onboarding_tick();
@@ -114,7 +120,7 @@ int main(void){
 with tempfile.TemporaryDirectory(prefix='onboarding-test-') as name:
     d=Path(name);j=cjson_source_dir()
     (d/'test.c').write_text(PREFIX+extract(setup,'string')+extract(setup,'parse_request')+
-        extract(setup,'hub_onboarding_open')+extract(setup,'hub_onboarding_active')+extract(setup,'hub_onboarding_tick')+
+        extract(setup,'hub_onboarding_open')+extract(setup,'hub_onboarding_active')+extract(setup,'open_with_boot')+extract(setup,'hub_onboarding_tick')+
         extract(config,'hub_config_init')+extract(cloud,'cloud_sign_in')+SUFFIX)
     subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-Wno-deprecated-declarations','-fsanitize=address,undefined','-g',
         '-I',str(j),str(d/'test.c'),str(j/'cJSON.c'),'-lm','-o',str(d/'test')],check=True)

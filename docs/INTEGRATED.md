@@ -10,6 +10,18 @@ Start with [guided USB installation](WEB_INSTALLER.md) for a new device.
 The manual build and migration sections below are for developers and existing
 owners transferring a private identity.
 
+## Before your first shot
+
+[Choose your board](DEVICE_PROFILES.md) · [Read the shot display](LIVE_SHOTS.md) · [Compare screens](GALLERY.md) · [Check the installed build](PROGRESS.md#usb-firmware-set)
+
+| LCD 1.69 · ready | Live flow | Smart steam |
+| :---: | :---: | :---: |
+| ![Compact controls](images/lcd-home.png) | ![Flow in g/s](images/lcd-shot.png) | ![Steam policy](images/lcd-steam.png) |
+
+The screens above use synthetic data. Confirm the selected machine, Bluetooth
+subscription and machine-paired scale before a normal cup. The live display
+uses local notifications. Cloud and grinder feedback can arrive later.
+
 ## Board profiles
 
 | Profile | Flash / PSRAM | Build directory | NVS partition size |

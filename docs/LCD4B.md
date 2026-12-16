@@ -5,16 +5,20 @@ ESP32-S3 USB data port (connector 10). The following build command targets
 `main`. The default headless build is incompatible with this screen.
 An earlier user installation completed setup and grinder feedback. A later
 report of a display going dark after power-on is still open. Use USB diagnostics
-to capture an event before changing the configuration. This revision fixes a
-build dependency on a font declaration. It retains the fixed RGB layout and
-has no new field acceptance.
+to capture an event before changing the configuration. The current build retains the fixed RGB layout and adds
+[Mini R live flow](LIVE_SHOTS.md). It passed compilation and simulator checks.
+The dark-screen report still needs a hardware diagnosis.
 Do not flash the AMOLED 2.16 image onto this board.
 
 ```sh
 sh firmware/integrated/tools/build-integrated.sh lcd4b
 ```
 
-Uses the same S31-derived 480 × 480 UI, account setup, grinder/pairing workflow,
+| Fixed RGB home | Shot display |
+| :---: | :---: |
+| ![4B home](images/lcd4b-home.png) | ![4B flow dial](images/lcd4b-shot.png) |
+
+These are simulator renders. The board uses the same S31-derived 480 × 480 UI, account setup, grinder/pairing workflow,
 feature controls, recipe logic and configurable steam policy. The shared board
 services reuse AXP2101/QMI8658 and ES8311 code with board-specific wiring.
 ST7701 uses RGB DMA with a PSRAM framebuffer; tiles remain RGB565 little endian

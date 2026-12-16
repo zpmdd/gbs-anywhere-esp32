@@ -14,6 +14,150 @@ BQ27220 battery readings, ES8311 sound and USB CDC. Hardware support remains
 experimental. Build `96c43cd7` completed one sleep/wake and new-cup return;
 repeatability and endurance remain open as detailed below.
 
+## Mini R shot observation
+
+[How to read the dial](LIVE_SHOTS.md) · [Screen gallery](GALLERY.md) · [Build and toolchain](#hardware-and-toolchain)
+
+| Subscription active | Live view | Subscription unavailable |
+| :---: | :---: | :---: |
+| ![Ready](images/s31-wake-ready.png) | ![Flow dial](images/s31-shot-running.png) | ![Subscription failed](images/s31-subscription-failed.png) |
+
+These synthetic examples illustrate the S31 branch. Other integrated boards share the observer. The field results below apply to S31 only.
+
+The `manes/s31` firmware reuses an authenticated machine connection
+after a successful routine read. It enables notifications on the verified
+adjacent 0x2902 descriptor of `0e0b7847-e12b-09a8-b04b-8e0922a9abab`.
+Setup can occupy the BLE worker for up to five seconds per attempt, with
+at most three attempts per connection. It defers setup during grinder work or
+interactive commands. The observer never connects to the scale, starts a
+shot, changes a dose, sends a tare or changes the grinder response. It adds
+no Cloud polling.
+
+On December 16, 2026, local build `e549faf2` booted from the inactive OTA
+slot. Two consecutive ready checks confirmed connectivity, retained pairing,
+settings and receipt, with no new job accepted. The authenticated endpoint
+returned the previous Cloud result before BLE connected, and refused an
+unauthenticated request. In range, the machine connection worked but the
+600 ms notification setup timed out three times (NimBLE error 13).
+
+Build `cf6dd51c` first checks the observed characteristic declaration range
+33–34, with full UUID discovery on retries. Both paths verify the UUID,
+notify property and adjacent CCCD before subscribing. After OTA, the paired
+Mini R and scale were online and the first subscription succeeded. An
+initial notification and a separate previous-cup baseline were recorded.
+
+One normal factory brew-by-weight cup on this build produced a start with
+`BrewingStartedGroup1DoseIndex`, 18 updates and one valve-off update.
+`BrewingUpdateGroup1Mass` changed in grams alongside `BrewingUpdateGroup1Time`
+roughly once per second. When `BrewingUpdateGroup1Ev` went false, the reported
+time was already final. The subsequent automatic mass-stop message supplied
+`BrewingStoppedGroup1MassTarget`, `BrewingStoppedGroup1Mass` and the same
+`BrewingStoppedGroup1Time`. The stop message arrived 4.301 seconds after
+the valve-off message. Do not count that interval as extraction time.
+
+All four successful Cloud reads during extraction still showed the prior cup.
+The first observed current Cloud row arrived 15.862 seconds after the BLE
+stop message. The mass and duration agreed with the acknowledged grinder
+result. One observed shot establishes field availability on this setup.
+Repeatability on other machines, profiles or firmware remains untested.
+
+For a repeat measurement, keep the other observer off, leave the
+factory scale pairing and learning enabled, and use only normal coffee
+extractions. Never run an empty shot with the scale connected. Wait for
+`state=subscribed` before grinding. Read the authenticated LAN endpoint
+`GET /diagnostics/ble/shots?after=0` and then use the last returned `seq` as
+`after` until the snapshot's `last` is reached. Export before power-off or
+deep sleep. RAM holds 1,024 records and returns up to 24 per page. Check
+`oldest`, `dropped`, link changes and any unparsed frames for gaps.
+
+- Compare `ms` on the board clock within one boot. The first frame after
+  subscribing can replay an old event. Keep it separate from a fresh start.
+- BLE fields include selected top-level numeric candidates. Test each
+  against the scale display at several points between start and stop.
+  Volume, a constant target or a stop-only value cannot establish live mass.
+- Each existing LAST_COFFEE poll records a `recent` sample or `recentError`.
+  Cloud samples before the first BLE link have `link=0`.
+  Check `sourceMs` against the prior cup. A `doseValue` may repeat the old
+  result. Keep provisional rows even when duration is missing or valid is
+  false. Sample timing only bounds what this client observed.
+- `job`, `result` and `ack` mark the existing grinder workflow. A result can
+  contain measured `finalMg` or time-mode `recipeMg`. Neither drives the
+  observer. An unsuccessful job ends with `jobEnded`.
+
+### Home screen subscription status
+
+The machine icon still shows control readiness. The adjacent Bluetooth
+icon uses the shot observer on the same connection. It reads local state
+only. No extra BLE commands, scale connections or Cloud reads are needed.
+
+| Bluetooth icon | Idle home message |
+| --- | --- |
+| Green | Notifications enabled. The normal ready message returns. |
+| Amber | Subscription pending, including the interval between retries. |
+| Red | All three attempts failed on this connection. The flow dial is unavailable. |
+| Gray | BLE disconnected or its status is missing or at least 15 seconds old. |
+
+An active job, manual action or higher-priority connection error keeps
+its own message. A green icon confirms notification setup only. Scale
+availability and live mass depend on the machine and scale.
+
+Build `d161d160` booted on the S31 in `ota_0`. The home screen showed
+a green Bluetooth icon and the ready heading after subscription on the
+first attempt. The previous receipt and settings were retained. Pending,
+failed, stale and disconnected UI states were exercised in the simulator.
+
+### Full-screen flow dial
+
+The first Group 1 start for a new grinder job immediately opens a
+read-only layer over the current page. The job number is captured when
+the notification arrives. Further starts for the same job, or starts
+without a job, collect samples in the background. A continuing update
+at five or more machine seconds reveals that trace. Valve-off or stop
+before confirmation discards it. This filters short rinses, including
+those before a grinder receipt. Long rinses or a rinse at the start of a
+new job can still look like brewing until the machine reports a flush.
+
+A job alone, replayed subscription baselines, history rows and updates
+without a start cannot open the layer. The display reads its own cursor
+from the notification ring. The BLE callback does not parse JSON or draw.
+
+- Seconds come from the machine. The running clock extrapolates at most
+  1.1 seconds between notifications. A delayed valve-off message can
+  correct the counter back to the reported extraction time.
+- The timer advances while waiting for tare. The first 3.5 seconds
+  require a zero before plotting a positive weight. A reading at or
+  above a known target cannot establish the baseline or enter the trace
+  during startup. If a zero was missed, a later plausible mass can
+  start the trace without an invented zero or flow estimate. A new
+  startup zero clears earlier points, range and peak. Raw logs are unchanged.
+- The blue trace plots reported mass against those timestamps. The orange
+  dial estimates g/s from up to three mass readings, normally spanning
+  about two seconds. A missing reading stays unavailable. Neither target,
+  volume nor the settled weight contributes to the flow estimate.
+- The horizontal guide uses the selected machine dose when available,
+  otherwise the current grinder job's target. The vertical guide uses
+  that job's target duration. Unknown guides are omitted. The final
+  machine message can correct the weight target.
+- Valve-off freezes the timer. The stop message shows settled grams as a
+  separate hollow marker and changes the dial to peak flow. The original
+  page resumes after five seconds. With no stop message, the settling
+  view expires after ten seconds without claiming a final weight.
+  A disconnect, flush, buffer overrun or 3.5 seconds of silence during
+  extraction dismisses the overlay.
+
+On December 16, build `d15ad194` booted on the S31 in `ota_1`.
+A normal brew finished at 30.123 s and 34.2 g. The grinder acknowledged
+the same result. This build plotted the pre-tare cup weight and opened
+the dial during a subsequent short rinse. The rinse began with the same
+dose and a false backflush flag. Only the final flush message identified it.
+
+Build `f550ed5b` booted in `ota_0` after the S31 build, host checks and native
+LVGL replay of both recorded brews. The 3.651 s rinse never opened a
+layer. Five synthetic dial states matched the headless sanitizer render
+pixel-for-pixel. Verification of tare and rinse behavior on a real shot is pending.
+On the next normal brew, verify immediate entry, the first
+plotted weight, the scale, the grinder receipt and the usual short rinse.
+
 ## Recipe-weight field comparison
 
 One ESP-Mosaico and one Linea Mini R were used for the December 8, 2026
@@ -129,7 +273,11 @@ separate.
 
 Public builds use the synthesized milestone cues. The existing
 `GBS_CUE_PCM_HEADER` option also supports a local PCM header; custom sound data
-is not required to build and is not included in this repository. The tested
+is not required to build and is not included in this repository. Each new
+worktree or clean build directory needs its own `-DGBS_CUE_PCM_HEADER=...`
+when building for a device with custom cues. Verify both PCM arrays in the
+finished application before OTA. Successful cue counters only identify which
+events played. The tested
 application's digest below identifies that exact artifact, not every rebuild
 from the same source.
 

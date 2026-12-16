@@ -22,6 +22,9 @@
 #include "esp_random.h"
 #include "hub_cloud.h"
 #include "hub_config.h"
+#ifdef HUB_MOSAICO
+#include "hub_shot_log.h"
+#endif
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include <fcntl.h>
@@ -301,6 +304,9 @@ esp_err_t gbs_cloud_connect(void)
     esp_err_t err = hub_config_get_machine_selection_identity(&selected);
     if (err == ESP_OK && (!selected.serial_number[0] || strcmp(selected.serial_number, gbs_config.serial))) err = ESP_ERR_INVALID_STATE;
     if (err == ESP_OK && !hub_cloud_authenticated()) { hub_cloud_request_refresh(); err = ESP_ERR_INVALID_STATE; }
+#ifdef HUB_MOSAICO
+    if (err == ESP_OK) hub_shot_bind(selected.generation);
+#endif
     strcpy(gbs_cloud_request.operation, "hubSession");
     gbs_cloud_request.transport = err;
     gbs_cloud_request.http_status = 0;
@@ -313,6 +319,9 @@ esp_err_t gbs_cloud_coffee(gbs_coffee_t *coffee)
     esp_err_t err = hub_cloud_latest_coffee_json(gbs_config.serial, &text);
     cJSON *reply = err == ESP_OK ? cJSON_Parse(text) : NULL;
     if (err == ESP_OK && !gbs_latest_coffee(reply, coffee)) err = ESP_ERR_INVALID_RESPONSE;
+#ifdef HUB_MOSAICO
+    hub_shot_recent(reply, err == ESP_OK ? coffee->time_ms : 0, err == ESP_OK);
+#endif
     cJSON_Delete(reply); free(text);
     strcpy(gbs_cloud_request.operation, "coffee");
     gbs_cloud_request.transport = err;

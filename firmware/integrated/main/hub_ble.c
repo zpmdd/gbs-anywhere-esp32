@@ -1,4 +1,7 @@
 #include "hub_ble.h"
+#ifdef HUB_MOSAICO
+#include "hub_shot_log.h"
+#endif
 #include "hub_grinder_standby.h"
 
 #include <ctype.h>
@@ -3467,6 +3470,9 @@ static int hub_ble_gap_event(struct ble_gap_event *event, void *arg)
         xSemaphoreGive(ble_connect_sem);
         return 0;
     case BLE_GAP_EVENT_DISCONNECT:
+#ifdef HUB_MOSAICO
+        hub_shot_disconnect(event->disconnect.conn.conn_handle);
+#endif
         ble_state.connected = false;
         if (cached_read_selector_proof.boilers
             && cached_read_selector_proof.conn_handle == event->disconnect.conn.conn_handle) {
@@ -3478,6 +3484,9 @@ static int hub_ble_gap_event(struct ble_gap_event *event, void *arg)
         }
         return 0;
     case BLE_GAP_EVENT_NOTIFY_RX:
+#ifdef HUB_MOSAICO
+        hub_shot_notify(event->notify_rx.conn_handle, event->notify_rx.attr_handle, event->notify_rx.om);
+#endif
         record_notify_probe_event(event);
         return 0;
     default:
@@ -3793,6 +3802,12 @@ static esp_err_t validate_read_internal(hub_ble_read_result_t *result, bool real
     op.conn_handle = BLE_HS_CONN_HANDLE_NONE;
     op.selection = selection;
     esp_err_t err = realtime_only ? run_ble_realtime_read(&op) : run_ble_read(&op);
+#ifdef HUB_MOSAICO
+    if (realtime_only && err == ESP_OK && op.connection_epoch == cached_connection_epoch
+        && op.conn_handle == cached_conn_handle && cached_session_alive()) {
+        hub_shot_subscribe(op.conn_handle, op.connection_epoch, op.selection_identity.generation);
+    }
+#endif
     ble_state.refresh_pending = false;
     if (err == ESP_OK) {
         set_status("cached");

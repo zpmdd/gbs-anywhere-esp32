@@ -219,6 +219,9 @@ static void scene(unsigned n)
     }
     #ifdef HUB_AMOLED_216
     if(n!=0)machine.ble=(gbs_ui_ble_t){.valid=true,.configured=true,.connected=true,.control_ready=true,.observed_ms=10000};
+#ifdef HUB_MOSAICO
+    if(n!=0) machine.ble.subscription=SHOT_SUB_READY;
+#endif
     machine.scale_connected_known=machine.scale_connected=machine.scale_battery_known=true;
     machine.scale_battery_percent=78; machine.scale_observed_ms=10000;
     gbs_device_status_t device={.valid=true,.battery_present_known=true,.battery_present=true,
@@ -1050,7 +1053,11 @@ static void assert_amoled_image_color(int x,int y,uint32_t color)
 static void assert_amoled_ble_color(uint32_t color)
 {
     assert_amoled_image_color(108,23,color);
+#ifdef HUB_MOSAICO
+    assert_amoled_image_color(147,22,color==TEST_OFFLINE?TEST_OFFLINE:0xa6edc4);
+#else
     assert_amoled_image_color(147,22,color);
+#endif
 }
 static void amoled_top_status_clock_test(void)
 {
@@ -1085,6 +1092,15 @@ static void amoled_top_status_test(void)
     unsigned controls=requests,reads=data_requests;
     gbs_ui_init(submit,NULL);scene(1);
     assert_amoled_ble_color(TEST_OK);
+#ifdef HUB_MOSAICO
+    machine.ble.subscription=SHOT_SUB_PENDING;gbs_ui_set_machine(&machine);
+    assert_amoled_image_color(108,23,TEST_OK);assert_amoled_image_color(147,22,0xffc179);
+    machine.ble.subscription=SHOT_SUB_FAILED;gbs_ui_set_machine(&machine);
+    assert_amoled_image_color(108,23,TEST_OK);assert_amoled_image_color(147,22,0xf08f83);
+    machine.ble.connected=false;strcpy(machine.ble.status,"connecting");gbs_ui_set_machine(&machine);
+    assert_amoled_image_color(108,23,0xffc179);assert_amoled_image_color(147,22,TEST_OFFLINE);
+    machine.ble.connected=true;machine.ble.subscription=SHOT_SUB_READY;strcpy(machine.ble.status,"ready");
+#endif
     machine.ble.control_ready=false;gbs_ui_set_machine(&machine);
     assert_amoled_ble_color(0xffc179);
     machine.ble.connected=false;machine.ble.cached_fresh=true;strcpy(machine.ble.status,"disconnected");
@@ -1092,6 +1108,9 @@ static void amoled_top_status_test(void)
     machine.ble.connected=machine.ble.control_ready=true;strcpy(machine.ble.status,"ready");
     gbs_ui_set_machine(&machine);gbs_ui_tick(24999);assert_amoled_ble_color(TEST_OK);
     gbs_ui_tick(25000);assert_amoled_ble_color(TEST_OFFLINE);
+#ifdef HUB_MOSAICO
+    assert(find_text(lv_scr_act(),"蓝牙状态未知")&&!find_text_containing(lv_scr_act(),"联动就绪"));
+#endif
     scene(1);bridge.pairing=true;gbs_ui_set_bridge(&bridge);
     assert_amoled_image_color(36,23,0xf08f83);
     assert_amoled_image_color(322,23,TEST_OK);
@@ -1335,6 +1354,24 @@ static void amoled_wake_readiness_test(const char *directory)
     assert(bounds.y2<281&&bounds.x2<307);
     visible_labels(lv_scr_act());
     if(directory)save_screen(directory,"wake-ready");
+#ifdef HUB_MOSAICO
+    machine.ble.subscription=SHOT_SUB_PENDING;gbs_ui_set_machine(&machine);paint();
+    assert(find_text(lv_scr_act(),"萃取订阅中")&&!find_text(lv_scr_act(),"联动已就绪"));
+    if(directory)save_screen(directory,"wake-subscribing");
+    machine.ble.subscription=SHOT_SUB_FAILED;gbs_ui_set_machine(&machine);paint();
+    title=find_text(lv_scr_act(),"萃取订阅失败");
+    assert(title && lv_obj_get_style_text_color(title,0).full==lv_color_hex(0xe99d8b).full);
+    assert(find_text(lv_scr_act(),"萃取仪表盘暂不可用") && !find_text(lv_scr_act(),"就绪"));
+    assert(find_text(lv_scr_act(),"目标液重"));
+    visible_labels(lv_scr_act());
+    if(directory)save_screen(directory,"wake-subscription-failed");
+    machine.ble.connected=false;gbs_ui_set_machine(&machine);paint();
+    assert(find_text(lv_scr_act(),"蓝牙未连接")&&!find_text(lv_scr_act(),"萃取订阅失败"));
+    if(directory)save_screen(directory,"wake-ble-offline");
+    machine.ble.connected=true;machine.ble.subscription=SHOT_SUB_READY;gbs_ui_set_machine(&machine);paint();
+    assert(find_text(lv_scr_act(),"联动已就绪")&&!find_text(lv_scr_act(),"萃取仪表盘暂不可用"));
+    machine.ble.subscription=SHOT_SUB_FAILED;gbs_ui_set_machine(&machine);
+#endif
     assert(!strcmp(bridge.outcome,"canceled")&&gbs_ui_stage(&bridge)==GBS_UI_EXPIRED);
     bridge.cloud_app_check=true;bridge.cloud_policy_required=true;bridge.job=true;bridge.job_deadline_ms=190000;
     strcpy(bridge.flow_job_id,"synthetic-wake-cup");strcpy(bridge.job_id,bridge.flow_job_id);
@@ -1808,6 +1845,66 @@ static bool espresso_stream(uint32_t pixel)
     return red>120 && red>blue+70;
 }
 
+static void shot_review(const char *dir)
+{
+    unsigned controls=requests, reads=data_requests;
+    approved_reset();
+    approved_job();
+    bridge.target_seconds=30;
+    bridge.target_grams=20;
+    strcpy(bridge.recipe_phase,"applied");
+    gbs_ui_set_bridge(&bridge);
+    lv_obj_t *top=lv_layer_top();
+    gbs_shot_event_t e={.kind=SHOT_UPDATE,.received_ms=10000,.seconds=5,.grams=30};
+    assert(!gbs_ui_shot_step(&e,e.received_ms));
+    e=(gbs_shot_event_t){.kind=SHOT_START,.job=1,.dose=1,.received_ms=11000};
+    assert(gbs_ui_shot_step(&e,11000) && gbs_ui_keep_awake());
+    save_screen(dir,"shot-start"); check_glyphs(top);
+    assert(find_text(top,"实时流速") && find_text(top,"—"));
+    tap(140,347); tap(458,35);
+    assert(gbs_ui_page()==GBS_PAGE_HOME);
+    e=(gbs_shot_event_t){.kind=SHOT_UPDATE,.received_ms=11400,.seconds=0.4,.grams=231.5};
+    assert(gbs_ui_shot_step(&e,11400) && !find_text(top,"231.5") && find_text(top,"0.4"));
+    for(int i=1;i<=17;i++) {
+        e=(gbs_shot_event_t){.kind=SHOT_UPDATE,.received_ms=11000+1000*i,.seconds=i,
+            .grams=i<5?0:i==5?0.8:i==6?3.6:5.8+(i-7)*1.1};
+        assert(gbs_ui_shot_step(&e,e.received_ms));
+    }
+    assert(gbs_ui_shot_step(NULL,28400));
+    save_screen(dir,"shot-running"); check_glyphs(top); visible_labels(top);
+    assert(find_text(top,"1.1") && find_text(top,"17.4") && find_text(top,"16.8"));
+    e=(gbs_shot_event_t){.kind=SHOT_VALVE_OFF,.seconds=18.7,.grams=18.5,.received_ms=30000};
+    assert(gbs_ui_shot_step(&e,30000) && gbs_ui_shot_step(NULL,34000));
+    assert(find_text(top,"末段流速") && find_text(top,"18.7") && find_text(top,"确认重量"));
+    save_screen(dir,"shot-settling"); check_glyphs(top);
+    e=(gbs_shot_event_t){.kind=SHOT_STOP,.seconds=18.7,.grams=20.1,.target_grams=20,.received_ms=34500};
+    assert(gbs_ui_shot_step(&e,34500) && gbs_ui_shot_step(NULL,35000));
+    save_screen(dir,"shot-done"); check_glyphs(top); visible_labels(top);
+    assert(find_text(top,"峰值流速") && find_text(top,"2.5") && find_text(top,"20.1"));
+    assert(!gbs_ui_shot_step(NULL,39500) && !find_text(top,"萃取完成"));
+    e=(gbs_shot_event_t){.kind=SHOT_START,.dose=1,.received_ms=41000};
+    assert(!gbs_ui_shot_step(&e,41000));
+    for (int i=0;i<4;i++) {
+        e=(gbs_shot_event_t){.kind=SHOT_UPDATE,.received_ms=41100+1000*i,.seconds=i+0.1,.grams=i*5.5};
+        assert(!gbs_ui_shot_step(&e,e.received_ms) && !find_text(top,"萃取中"));
+    }
+    e=(gbs_shot_event_t){.kind=SHOT_VALVE_OFF,.received_ms=45000,.seconds=3.9,.grams=17};
+    assert(!gbs_ui_shot_step(&e,45000) && !find_text(top,"确认重量"));
+    e.kind=SHOT_RESET; e.received_ms=45500;
+    assert(!gbs_ui_shot_step(&e,45500) && !find_text(top,"萃取完成"));
+    assert(requests==controls && data_requests==reads && gbs_ui_page()==GBS_PAGE_HOME);
+    // A second cup must not inherit the first rate or discard the previous page.
+    approved_reset(); gbs_ui_show(GBS_PAGE_SETTINGS);
+    e=(gbs_shot_event_t){.kind=SHOT_START,.job=2,.dose=2,.received_ms=40000};
+    assert(gbs_ui_shot_step(&e,40000) && !find_text(top,"2.5") && gbs_ui_keep_awake());
+    e=(gbs_shot_event_t){.kind=SHOT_UPDATE,.received_ms=40500,.seconds=0.5,.grams=NAN};
+    assert(gbs_ui_shot_step(&e,40500));
+    save_screen(dir,"shot-no-scale");
+    assert(!gbs_ui_shot_step(NULL,44100) && gbs_ui_page()==GBS_PAGE_SETTINGS);
+    assert(requests==controls && data_requests==reads);
+    puts("S31 shot overlay: trigger, no touch-through, valve clock, peak, timeout and page restore passed");
+}
+
 static void trajectory_test(void)
 {
     unsigned controls=requests,reads=data_requests;
@@ -1986,6 +2083,7 @@ static void approved_review(const char *directory)
     assert(requests==controls&&data_requests==reads);
 #ifdef HUB_MOSAICO
     trajectory_test();
+    shot_review(directory);
 #endif
     puts("Approved AMOLED review: 13 synthetic 480 x 480 frames, no device requests");
 }

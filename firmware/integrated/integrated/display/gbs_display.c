@@ -5,6 +5,7 @@
 #include "hub_onboarding.h"
 #ifdef HUB_MOSAICO
 #include "gbs_scene.h"
+#include "hub_shot_log.h"
 #include "hub_touchscreen.h"
 #include "hub_grinder_standby.h"
 #include "hub_wifi.h"
@@ -494,7 +495,7 @@ static void task(void *unused)
     if(esp_timer_create(&args,&frame_timer)!=ESP_OK) frame_timer=NULL;
     gbs_ui_set_grinder_follow(hub_grinder_follow_enabled());
     bool ai_interrupt=gbs_board_mosaico_enable_ai_wake();
-    bool offline_settings=false;
+    bool offline_settings=false,showing_shot=false;
 #endif
 #ifdef HUB_AMOLED_216
     load_device_preferences();
@@ -555,6 +556,9 @@ static void task(void *unused)
             int64_t started=esp_timer_get_time();
             gbs_ui_machine_t machine; uint32_t request_id; gbs_ui_control_t result;
             if(gbs_hub_read(&machine,&request_id,&result)) {
+#ifdef HUB_MOSAICO
+                machine.ble.subscription=hub_shot_subscription();
+#endif
                 gbs_ui_set_machine(&machine);
                 if(request_id) gbs_ui_control_result(request_id,result);
             }
@@ -564,6 +568,15 @@ static void task(void *unused)
             model_us+=esp_timer_get_time()-started; model_updated=true;
         }
 #ifdef HUB_AMOLED_216
+#ifdef HUB_MOSAICO
+        gbs_shot_event_t notification;
+        bool visible=gbs_ui_shot_step(hub_shot_next(&notification)?&notification:NULL,now);
+        if(visible!=showing_shot) {
+            lv_indev_reset(pointer_input,NULL);
+            lv_indev_wait_release(pointer_input);
+            showing_shot=visible;
+        }
+#endif
         gbs_button_event_t user_key,boot_key;
         bool keys_down=gbs_board_amoled216_buttons(now,manual_sleep || backlight==0,&user_key,&boot_key);
         if(keys_down && !touch_policy.inhibited) lv_indev_wait_release(pointer_input);
@@ -616,7 +629,7 @@ static void task(void *unused)
         }
 #ifdef HUB_MOSAICO
         drawing_motion=false;
-        if(gbs_scene_active() && !manual_sleep && !atomic_load(&pending_motion)) {
+        if(!showing_shot && gbs_scene_active() && !manual_sleep && !atomic_load(&pending_motion)) {
             motion_stats();
             int64_t before=esp_timer_get_time();
             if(gbs_scene_step(lv_tick_get())) {
@@ -658,7 +671,7 @@ static void task(void *unused)
 #endif
         }
 #ifdef HUB_MOSAICO
-        if(gbs_scene_active() && !manual_sleep) { pace_motion(previous); continue; }
+        if(!showing_shot && gbs_scene_active() && !manual_sleep) { pace_motion(previous); continue; }
 #endif
         vTaskDelay(pdMS_TO_TICKS(10));
     }

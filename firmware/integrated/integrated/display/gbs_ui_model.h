@@ -2,6 +2,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "gbs_steam_policy.h"
+#ifdef HUB_MOSAICO
+#include "gbs_shot.h"
+#endif
 
 typedef struct {
     bool valid, wifi, grinder, cloud, storage, pairing, active, job, pending, canceling;
@@ -71,6 +74,9 @@ typedef enum { GBS_ACTION_WEIGHT, GBS_ACTION_COFFEE, GBS_ACTION_STEAM,
 
 typedef struct {
     bool valid, configured, connected, control_ready, cached_fresh;
+#ifdef HUB_MOSAICO
+    gbs_shot_subscription_t subscription;
+#endif
     char status[32];
     int64_t observed_ms;
     int64_t source_observed_ms;

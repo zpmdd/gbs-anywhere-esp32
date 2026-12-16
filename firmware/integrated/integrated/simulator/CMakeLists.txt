@@ -26,7 +26,7 @@ if(HUB_AMOLED_216)
     target_compile_definitions(gbs_touch_simulator PRIVATE HUB_AMOLED_216=1)
 endif()
 if(HUB_MOSAICO)
-    target_sources(gbs_touch_simulator PRIVATE ../display/gbs_scene.c)
+    target_sources(gbs_touch_simulator PRIVATE ../display/gbs_scene.c ../display/gbs_shot.c)
     target_compile_definitions(gbs_touch_simulator PRIVATE HUB_MOSAICO=1
         GBS_ART_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../display/mosaico.rgb")
 endif()

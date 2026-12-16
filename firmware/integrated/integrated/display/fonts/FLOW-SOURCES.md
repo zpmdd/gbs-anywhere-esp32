@@ -13,6 +13,8 @@ does not imply pixel-identical Mac text. No macOS system font is embedded.
 | `gbs_font_15`, `16`, `17`, `18`, `19`, `20`, `23`, `24` | Noto Sans SC Variable, frozen at 650 |
 | `gbs_font_16_semibold`, `23_semibold`, `28_semibold`, `30_semibold` | Noto Sans SC Variable, frozen at 750 |
 | `gbs_font_24_bold`, `25_bold`, `28_bold`, `34_bold`, `gbs_font_32` | Noto Sans SC Variable, frozen at 750 |
+| `gbs_shot_caption` | S31 dial only, Noto Sans SC Variable, 18 px, 650 |
+| `gbs_shot_number` | S31 dial only, Inter Variable, 92 px, 800, optical size 32 |
 | `gbs_number_45` | Inter Variable, 800, optical size 32 |
 | `gbs_number_31` | Inter Variable, 800, optical size 31 |
 | `gbs_number_29` | Inter Variable, 750, optical size 29 |
@@ -79,6 +81,9 @@ From the integrated application directory, run:
 ```sh
 python tools/generate_flow_assets.py /path/to/source-cache
 ```
+
+Use `--shot-only` to regenerate the two uncompressed 4-bpp S31 dial
+subsets without touching other sizes or icons.
 
 Use `--semibold-only` to refresh only the four scoped semibold files without
 rewriting regular, legacy, numeric, or icon assets.

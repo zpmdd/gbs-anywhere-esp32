@@ -1142,6 +1142,9 @@ static void refresh_label(lv_obj_t *obj,const char *text)
 
 #ifdef HUB_AMOLED_216
 #include "gbs_ui_amoled.inc"
+#ifdef HUB_MOSAICO
+#include "gbs_ui_shot.inc"
+#endif
 #endif
 
 static void render_content(void)
@@ -1728,6 +1731,10 @@ static void refresh(void)
 
 void gbs_ui_init(gbs_ui_submit_t submit, void *context)
 {
+#ifdef HUB_MOSAICO
+    if(dial.layer) lv_obj_del(dial.layer);
+    memset(&dial,0,sizeof(dial));
+#endif
     if(!collections) collections=lv_mem_alloc(sizeof(*collections)*GBS_DATA_COUNT);
     LV_ASSERT_MALLOC(collections);
     memset(collections,0,sizeof(*collections)*GBS_DATA_COUNT);
@@ -1911,7 +1918,13 @@ void gbs_ui_tick(int64_t now_ms)
     } else refresh();
 }
 gbs_ui_page_t gbs_ui_page(void) { return ui.page; }
-bool gbs_ui_keep_awake(void) { return gbs_ui_busy(&ui.bridge, ui.control, ui.confirm || ui.discard); }
+bool gbs_ui_keep_awake(void)
+{
+#ifdef HUB_MOSAICO
+    if(dial.layer) return true;
+#endif
+    return gbs_ui_busy(&ui.bridge, ui.control, ui.confirm || ui.discard);
+}
 void gbs_ui_set_preferences(unsigned brightness, bool dim) { ui.brightness = brightness >= 25 && brightness <= 100 ? brightness : DEFAULT_BRIGHTNESS; ui.dim = dim; }
 unsigned gbs_ui_brightness(void) { return ui.brightness; }
 bool gbs_ui_dim_enabled(void) { return ui.dim; }

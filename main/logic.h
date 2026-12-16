@@ -50,6 +50,7 @@ typedef struct {
 } gbs_ledger_t;
 
 bool gbs_uuid_valid(const char *s);
+bool gbs_brew_uuid_from_grind(const char *grind, char event[37]);
 bool gbs_reply_valid(int http_status, const char *status);
 bool gbs_parse_job(const cJSON *json, gbs_job_t *job);
 // Empty lists succeed with time_ms == 0; malformed envelopes fail closed.

@@ -83,6 +83,26 @@ bool gbs_uuid_valid(const char *s)
     return true;
 }
 
+bool gbs_brew_uuid_from_grind(const char *grind, char event[37])
+{
+    if (!gbs_uuid_valid(grind) || grind[14] != '4' || !strchr("89abAB", grind[19])) return false;
+    // The grinder supplies a fresh v4 UUID per job. Complement its 122 payload
+    // bits, preserving version and variant. This fixed-point-free bijection
+    // keeps distinct grinds distinct even if the local RNG or clock repeats.
+    static const char hex[] = "0123456789abcdef";
+    for (int i = 0; i < 36; ++i) {
+        if (grind[i] == '-' || i == 14) {
+            event[i] = grind[i];
+            continue;
+        }
+        int c = tolower((unsigned char)grind[i]);
+        int digit = c >= 'a' ? c - 'a' + 10 : c - '0';
+        event[i] = hex[digit ^ (i == 19 ? 3 : 15)];
+    }
+    event[36] = '\0';
+    return true;
+}
+
 static double number(const cJSON *j, const char *key)
 {
     const cJSON *n = cJSON_GetObjectItemCaseSensitive(j, key);

@@ -8,6 +8,29 @@ static const char *EVENT = "22222222-2222-4222-8222-222222222222";
 
 static cJSON *json(const char *text) { cJSON *j = cJSON_Parse(text); assert(j); return j; }
 
+static void brew_identity(void)
+{
+    char event[37], original[37];
+    assert(!gbs_brew_uuid_from_grind(NULL, event));
+    assert(!gbs_brew_uuid_from_grind("bad", event));
+    assert(!gbs_brew_uuid_from_grind("11111111-1111-7111-8111-111111111111", event));
+    assert(!gbs_brew_uuid_from_grind("11111111-1111-4111-c111-111111111111", event));
+    assert(gbs_brew_uuid_from_grind("01234567-89AB-4CDE-B012-3456789ABCDE", event));
+    assert(!strcmp(event, "fedcba98-7654-4321-8fed-cba987654321"));
+    // Round-trip every digit in each payload position, including both variant bits.
+    char job[] = "00000000-0000-4000-8000-000000000000";
+    for (int i = 0; i < 36; ++i) {
+        char saved = job[i];
+        if (saved == '-' || i == 14) continue;
+        for (const char *p = i == 19 ? "89ab" : "0123456789abcdef"; *p; ++p) {
+            job[i] = *p;
+            assert(gbs_brew_uuid_from_grind(job, event) && strcmp(event, job));
+            assert(gbs_brew_uuid_from_grind(event, original) && !strcmp(original, job));
+        }
+        job[i] = saved;
+    }
+}
+
 static void jobs(void)
 {
     cJSON *j = json("{\"grindUuid\":\"11111111-1111-4111-8111-111111111111\",\"groupHeadId\":null,\"doseTypeExpected\":2,\"durationExpectedMs\":30000,\"brewWeightExpectedMg\":-2147483648}");
@@ -152,6 +175,7 @@ static void health(void)
 
 int main(void)
 {
+    brew_identity();
     assert(gbs_reply_valid(200, "Ok"));
     assert(gbs_reply_valid(400, "ClientErrorOngoingJobNotExisting"));
     assert(gbs_reply_valid(403, "ClientErrorBrewJobNotExisting"));

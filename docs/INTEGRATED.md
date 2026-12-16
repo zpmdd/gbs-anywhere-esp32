@@ -6,18 +6,27 @@ The display calls the local Hub in-process. Wi-Fi, Cloud authentication, machine
 selection and command admission have one owner; no external Hub, phone or
 always-on computer is needed at runtime. La Marzocco Cloud is still required.
 
+Start with [guided USB installation](WEB_INSTALLER.md) for a new device.
+The manual build and migration sections below are for developers and existing
+owners transferring a private identity.
+
 ## Board profiles
 
-| Profile | Flash / PSRAM | Build directory | First-install NVS size |
+| Profile | Flash / PSRAM | Build directory | NVS partition size |
 | --- | --- | --- | --- |
 | `touchscreen` | Waveshare ESP32-S3-Touch-LCD-1.69, 16 MB / 8 MB octal | `build-integrated` | `0x15000` |
 | `headless` | ESP32-S3, 8 MB / 8 MB octal | `build-integrated-headless` | `0x6000` |
+| `amoled175` (experimental) | Waveshare ESP32-S3-Touch-AMOLED-1.75, 16 MB / 8 MB octal | `build-integrated-amoled175` | `0x15000` |
+| `lcd4b` (experimental) | Waveshare ESP32-S3-Touch-LCD-4B, 16 MB / 8 MB octal | `build-integrated-lcd4b` | `0x15000` |
 | `amoled216` (experimental) | Waveshare ESP32-S3-Touch-AMOLED-2.16, 16 MB / 8 MB octal | `build-integrated-amoled216` | `0x15000` |
 | `mosaico` (experimental) | ESP-Mosaico ESP32-S31, 16 MB NOR / 16 MB PSRAM | `build-integrated-mosaico` | `0x15000` |
 
-Choose the [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216), or [S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) branch for a display board. Use [main](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) for a headless ESP32-S3.
+Check the [branch and profile table](DEVICE_PROFILES.md) first. The default
+`main` build uses native USB Serial/JTAG with GPIO0 for reopening headless
+setup. LCD 4B requires an explicit `lcd4b` build on `main`. The round panel
+uses `manes/amoled-175`.
 
-The AMOLED profile is a separate 480 x 480 adaptation with CO5300/CST9220,
+The 2.16 AMOLED profile is a separate 480 x 480 adaptation with CO5300/CST9220,
 AXP2101 power telemetry, QMI8658 orientation and optional short audio cues.
 See [AMOLED local validation and hardware boundaries](AMOLED216.md). Its
 device model is `lamabuddy-esp32s3-amoled216`; it is not a drop-in image for
@@ -88,11 +97,15 @@ select this integrated application.
 
 ## First installation and identity handover
 
-Initial pairing remains an upstream desktop task. Follow the root
-[pairing/export instructions](COMPANION.md#migrating-from-docker), using an
-upstream version with PR15's recovery fixes. Keep a single active client:
-stop the previous bridge before the new board takes over its imported identity,
-and stop all clients during any pairing recovery quiet period.
+For a fresh installation use the [USB wizard](WEB_INSTALLER.md) to register
+an identity and pair directly. Choose the manual route below only when
+importing an existing identity. Stop the old client before the new board
+takes over, and keep all clients idle during the pairing quiet period.
+
+### Optional desktop identity migration
+
+Follow the [pairing and export instructions](COMPANION.md#migrating-from-docker)
+with a desktop version that includes pairing recovery.
 
 The root `tools/provision.py` prepares ignored `.private/config.json` from the
 saved desktop integration, pairing and pinned grinder certificate. It does not

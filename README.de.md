@@ -2,26 +2,13 @@
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
-> **S31 recipe weights (2026-12-08).** Each new grind checks the machine's current
-> A/B presets against that recipe's target. [What changed and field results](docs/MOSAICO.md#recipe-weight-field-comparison)
->
-> **S31 update (2026-11-01):** build `96c43cd7` passed physical sleep/wake
-> readiness and one real 20 g recipe-follow cup, with acknowledged 19.4 g / 38.148 s
-> feedback. See [recovery screens](docs/GALLERY.md#s31-wake-recovery--480--480)
-> and [exact-build evidence](docs/MOSAICO.md#wake-readiness-on-the-home-screen).
->
-> **New hardware support (2026-10-28):** experimental ESP-Mosaico / ESP32-S31
-> support is on [`manes/s31`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31).
-> See the [Mosaico guide](docs/MOSAICO.md) for its 480 × 480 display, 16 MB PSRAM,
-> separate SDK and validation limits. The overview below retains its earlier S3 scope.
+# gbs-anywhere ESP32
 
-# gbs-anywhere ESP32-S3
-
-**Mühle, Espressomaschine und Kaffeeablauf — auf einem ESP32-S3.**
+**Mühle, Espressomaschine und Kaffeeablauf — auf einem ESP32-S3 oder ESP32-S31.**
 
 [![CI](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zpmdd/gbs-anywhere-esp32/actions/workflows/ci.yml)
 [![Lizenz: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-53694d)](LICENSE)
-[![Plattform: ESP32-S3](https://img.shields.io/badge/platform-ESP32--S3-53694d)](docs/COMPATIBILITY.md)
+[![Plattform: ESP32-S3 / ESP32-S31](https://img.shields.io/badge/platform-ESP32--S3%20%2F%20ESP32--S31-53694d)](docs/COMPATIBILITY.md)
 [![Status: experimentell](https://img.shields.io/badge/status-experimental-b78c50)](docs/PROGRESS.md)
 
 <picture>
@@ -29,11 +16,15 @@
   <img src="docs/images/amoled175-workflow.png" alt="Native AMOLED-Oberfläche mit synthetischen Demodaten.">
 </picture>
 
-[ESP32-S3 · Headless](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · **AMOLED 1.75** · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31)
+**[USB-Installer als ZIP herunterladen](https://github.com/zpmdd/gbs-anywhere-esp32/archive/refs/heads/manes/web-installer.zip)** · [Anleitung](docs/WEB_INSTALLER.md) · [Quellcode](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/web-installer)
+
+Sechs integrierte Varianten mit chinesischem Assistenten. Den Link zum geschützten Dienst erhalten Sie vom Betreiber. Lokal genügen Python ab 3.9 und Chrome oder Edge auf dem Computer. Firmware und USB-Werkzeuge sind enthalten.
+
+[S3 N8R8](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 1.75](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-175) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) · [LCD 4B](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md)
 
 [Waveshare ESP32-S3-Touch-AMOLED-1.75 · 466 × 466 · experimental](docs/AMOLED175.md) · `manes/amoled-175` · `sh firmware/integrated/tools/build-integrated.sh amoled175`
 
-[Integrated device builds](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
+[Firmware bauen](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 
 Mahlkönig-Generic-WiFi-Rückmeldung und La-Marzocco-Cloud-Anbindung ohne dauerhaft
 laufenden Computer, Container oder NAS. Zur Wahl stehen eine kleine Bridge ohne
@@ -48,6 +39,8 @@ Kopplung benötigt.
 > entscheidet die Mühle; eine bestätigte Rückmeldung garantiert keine Verstellung.
 
 ## Von der Mahlung zur Rückmeldung
+
+Das Beispiel nutzt die gekoppelte Waage und Rezeptübernahme. Ohne Waage benötigt die Zeitrückmeldung das passende Zielgewicht. Zwei Zeitfenster und die Zeitzone für Dampf sind einstellbar.
 
 | Schritt | Ablauf |
 | --- | --- |
@@ -92,8 +85,10 @@ Die Bilder sind keine Gerätefotos und kein Nachweis eines neuen Praxistests.
 | Board / Variante | Display · Flash / PSRAM | Quelle und Stand |
 | --- | --- | --- |
 | **Waveshare ESP32-S3-Touch-LCD-1.69**, integriert | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), `touchscreen`; Touch, Rezeptübernahme in beide Richtungen, OTA und Waagenstatus praktisch geprüft. |
-| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | 466 × 466 · 16 MB / 8 MB | [`amoled175`](docs/AMOLED175.md) · Experimental · simulator only |
+| **Waveshare ESP32-S3-Touch-AMOLED-1.75** | 466 × 466 · 16 MB / 8 MB | [`manes/amoled-175`](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/amoled-175/docs/AMOLED175.md) · `amoled175` · Rundes Display, bisher im Simulator geprüft. |
 | **Waveshare ESP32-S3-Touch-AMOLED-2.16**, integriert | 480 × 480 · 16 MB / 8 MB | AMOLED-Branch, `amoled216`; Rotation, PWR-Zyklen, Akkuhistorie und Bezüge geprüft. Letzte Anzeigekorrektur benötigt noch einen Praxistest über mehrere Bezüge. |
+| **Waveshare ESP32-S3-Touch-LCD-4B** | 480 × 480 · 16 MB / 8 MB | [`main`](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md) · `lcd4b` · RGB-Testversion. Rückmeldung gemeldet, Ursache des schwarzen Displays noch offen. |
+| **ESP-Mosaico ESP32-S31** | 480 × 480 · 16 MB / 16 MB | [`manes/s31`](docs/MOSAICO.md) · `mosaico` · Aufwachen und Rückmeldung bei früheren Versionen am Gerät geprüft. |
 | **ESP32-S3 ohne Display**, schlanke Bridge | 8 MB / 8 MB octal | `main`, Root-Anwendung; Praxisergebnisse gelten jeweils für den geprüften Build. |
 | **ESP32-S3 ohne Display**, integriert | 8 MB / 8 MB octal | `main`, `headless`; lokal gebaut, eigene Hardwareabnahme steht aus. |
 | **1,69-Zoll-Vorschau mit externem Hub** | 240 × 280 · 16 MB / 8 MB | [`manes/lcd-169`](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169), Root-`GBS_TOUCHSCREEN=ON`; Simulator/Client geprüft, separater Hub erforderlich. |
@@ -111,11 +106,10 @@ Firmware-Dateien verschiedener Boards sind nicht austauschbar.
 
 ## Einstieg
 
-1. Passendes Boardprofil und ESP-IDF auswählen.
-2. Einmalig mit der unterstützten E65/E80-Desktop-Einrichtung koppeln und die private Konfiguration exportieren.
-3. Bisherigen Client stoppen: Eine gekoppelte Mühlenidentität darf nur einen aktiven Eigentümer haben.
-4. Nach der passenden Anleitung bauen und provisionieren; neue Importe starten im Monitormodus.
-5. Bereitschaft abwarten und vor dem Bezug das Zielgewicht prüfen.
+1. Das ZIP entpacken. Unter Windows `start-installer.cmd` und unter macOS `start-installer.command` öffnen. Alternativ im entpackten Verzeichnis `python3 installer/serve.py` ausführen, unter Windows `py -3 installer/serve.py`.
+2. Den [lokalen Assistenten](http://127.0.0.1:8765/) in Chrome oder Edge öffnen. Daten sichern, nur ein Board anschließen und den Aufdruck prüfen. USB erkennt den Displaytyp bei S3 nicht automatisch.
+3. Nach dem Schreiben normal neu starten, erneut verbinden und die Version prüfen. WLAN, Konto, Maschine, optionale Waage, Mühle, Protokolle, Dampf und Ton einrichten. Bestehende Geräte können das Flashen überspringen.
+4. Vor der Kopplung andere GbS-Clients stoppen. Den Code abgleichen und die Wartezeit einhalten. Das Zielgewicht vor dem ersten Bezug prüfen. [Hilfe und Grenzen](docs/WEB_INSTALLER.md).
 
 | Ziel | Anleitung |
 | --- | --- |
@@ -127,7 +121,7 @@ Firmware-Dateien verschiedener Boards sind nicht austauschbar.
 Beispiel für das integrierte LCD mit ESP-IDF **5.5.4**:
 
 ```sh
-git clone https://github.com/zpmdd/gbs-anywhere-esp32.git
+git clone --branch manes/lcd-169 https://github.com/zpmdd/gbs-anywhere-esp32.git
 cd gbs-anywhere-esp32
 . "$HOME/esp/esp-idf/export.sh"
 cd firmware/integrated
@@ -143,11 +137,12 @@ Anwendungs-OTA sind in den jeweiligen Boardanleitungen beschrieben.
 | Bereich | Verfügbar |
 | --- | --- |
 | **Projektübersicht** | [English](README.md), [简体中文](README.zh-CN.md), [Deutsch](README.de.md) |
+| **USB-Installationsassistent** | Vereinfachtes Chinesisch, einschließlich USB-Diagnose. |
 | **Browserstatus der schlanken Bridge** | Englisch, Deutsch, Französisch, Italienisch, Japanisch, Koreanisch, vereinfachtes und traditionelles Chinesisch |
 | **Native LCD-/AMOLED-Oberfläche** | Derzeit chinesische Texte; die acht Webübersetzungen gelten nicht für die nativen Bildschirme. |
 | **Technische Anleitungen** | Englisch; Übersetzungen und Korrekturen sind willkommen. |
 
-Der Browser übernimmt die bevorzugte Sprache und speichert eine manuelle Wahl.
+Die Statusseite der schlanken Bridge übernimmt die bevorzugte Sprache und speichert eine manuelle Wahl.
 Übersetzungen sind eingebettet, ein Übersetzungsdienst wird nicht benötigt.
 
 ## Validierung und Mitwirkung

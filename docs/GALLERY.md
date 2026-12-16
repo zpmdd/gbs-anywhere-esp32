@@ -1,5 +1,7 @@
 # Interface gallery
 
+[Round AMOLED simulator](https://github.com/zpmdd/gbs-anywhere-esp32/blob/manes/amoled-175/docs/AMOLED175.md) · [Board-specific controls](DEVICE_PROFILES.md) · [USB installer](WEB_INSTALLER.md)
+
 [Project overview](../README.md) · [中文](../README.zh-CN.md) · [Deutsch](../README.de.md)
 
 Every image below uses **synthetic demo data**. Native screens come from the

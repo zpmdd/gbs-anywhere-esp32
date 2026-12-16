@@ -1,5 +1,7 @@
 # Waveshare ESP32-S3-Touch-AMOLED-1.75
 
+Select **AMOLED 1.75** in the [USB installer](WEB_INSTALLER.md). Back up the board before its first physical test.
+
 Experimental round profile for the ESP32-S3R8 with 16 MiB flash and 8 MiB
 octal PSRAM. Confirm the board marking before installation. The 2.16-inch
 square image and the ESP32-S31 Mosaico image are incompatible with this panel.

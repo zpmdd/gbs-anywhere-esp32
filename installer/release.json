@@ -1,0 +1,47 @@
+{
+  "version": "f7ad6f052e60",
+  "boards": {
+    "headless": {
+      "manifest": "headless/manifest.json",
+      "installable": true,
+      "sha256": "09b068115710e0e1d443a011962a6d1e345b55e9a1bf434c02e2e8c04c426fcd",
+      "version": "f37d0546",
+      "commit": "b864ffed75adb3917d189ac40e37e44e2d590778"
+    },
+    "touchscreen": {
+      "manifest": "touchscreen/manifest.json",
+      "installable": true,
+      "sha256": "329015155985095f5adcc0f3ea7416d2117b74d2fbc39c184f21bd90ab5c3bf3",
+      "version": "5a59fa3c",
+      "commit": "c58246880a0447ca48ecc4e6654723c8233dba1a"
+    },
+    "amoled175": {
+      "manifest": "amoled175/manifest.json",
+      "installable": true,
+      "sha256": "589b438fe15851303cd37261dd2c1ca9f18c8aab3deaac6416f0f486495c0dcc",
+      "version": "81f139d4",
+      "commit": "8a416e0184aaf461858f07e937938d442bdee931"
+    },
+    "amoled216": {
+      "manifest": "amoled216/manifest.json",
+      "installable": true,
+      "sha256": "157ab0a5c58d89d8032035161dc09ce4b8f1b9483566667c2260407abfd4bfe9",
+      "version": "ec1da72a",
+      "commit": "4f5cb88780433474c7faf3458fd26ce8e6f5585a"
+    },
+    "mosaico": {
+      "manifest": "mosaico/manifest.json",
+      "installable": true,
+      "sha256": "82840bf1043124efb22ac8733c02dec323405c28199f19dacdb23517d958f950",
+      "version": "ac703c36",
+      "commit": "c55183ae48a77670c4cf1c727404d1f7c16286e2"
+    },
+    "lcd4b": {
+      "manifest": "lcd4b/manifest.json",
+      "installable": true,
+      "sha256": "4d7cdc2e9208555994c8f20290f210b85593043eaed45fa27b55cf0b6aa4c813",
+      "version": "8b780ff9",
+      "commit": "647f9a749d8080b0ee8bd712532c4eb79580ed75"
+    }
+  }
+}

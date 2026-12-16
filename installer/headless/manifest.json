@@ -1,0 +1,39 @@
+{
+  "branch": "main",
+  "commit": "b864ffed75adb3917d189ac40e37e44e2d590778",
+  "model": "lamabuddy-esp32s3-integrated",
+  "name": "ESP32-S3 · 无屏集成版 N8R8",
+  "chip": "ESP32-S3",
+  "flash": "8MB",
+  "elfSha256": "f37d0546d5332078da8f39e90d2cce9e1fdebdfdd6274854dfea48ce12c248fe",
+  "parts": [
+    {
+      "path": "bootloader.bin",
+      "offset": 0,
+      "size": 20832,
+      "sha256": "4cabf98104bd617bdcbf57d1f92f6e62884286445f5baa0339b18747e7839ca1",
+      "md5": "299d41682215600d26a35c8ef263d496"
+    },
+    {
+      "path": "partition-table.bin",
+      "offset": 32768,
+      "size": 3072,
+      "sha256": "9b997f587295ec7ac3b585d7c764433160e9685410baa3c14d3cc2f2e4d63a92",
+      "md5": "5bbafca3b3be5e46ac2c1145d61eec8a"
+    },
+    {
+      "path": "ota_data_initial.bin",
+      "offset": 61440,
+      "size": 8192,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f",
+      "md5": "84d04c9d6cc8ef35bf825d51a5277699"
+    },
+    {
+      "path": "lamabuddy_esp32_s3_hub.bin",
+      "offset": 131072,
+      "size": 1611456,
+      "sha256": "0fe7928326110565c024b0cd4cb501b45acf2ca4ba666f1ecc55ba623ecabe36",
+      "md5": "5e3e65a05570bb6a892c70707d0f692f"
+    }
+  ]
+}

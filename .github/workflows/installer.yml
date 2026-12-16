@@ -1,0 +1,23 @@
+name: USB installer
+on:
+  push:
+    branches: [manes/web-installer]
+  pull_request:
+    branches: [manes/web-installer]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --prefix installer
+      - run: cmp installer/vendor/esptool.js installer/node_modules/esptool-js/bundle.js
+      - run: npm test --prefix installer
+      - run: python3 tools/package-installer.py --output "$RUNNER_TEMP/release"

@@ -36,3 +36,8 @@ and Tabler Icons 3.35.0 (MIT). See display/fonts/ and display/icons/ for the fon
 and icon license notices, and docs/TOUCHSCREEN.md for source attribution.
 Vendor and product names identify compatibility only. Not affiliated with
 Mahlkönig, Hemro or La Marzocco.
+
+The Web Serial installer includes the unmodified esptool-js 0.7.1 browser
+bundle from Espressif Systems (Apache-2.0), including pako and atob-lite.
+See installer/vendor/LICENSE, LICENSE-pako and LICENSE-atob-lite for their
+respective notices. Source is available at https://github.com/espressif/esptool-js.

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="same-origin"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LamaBuddy · USB 故障诊断</title><link rel="stylesheet" href="style.css"></head><body>
+<header><a class="brand" href="./">LamaBuddy</a><span class="edition">USB 故障诊断</span></header>
+<main>
+<section aria-labelledby="diagnostics-title">
+<h1 id="diagnostics-title">录下设备故障时的状态</h1>
+<ol class="instructions">
+  <li>用数据线把设备直接接到电脑。4B 请用 <b>ESP32-S3 USB</b> 口（<a href="https://docs.waveshare.net/ESP32-S3-Touch-LCD-4B/#资源简介" target="_blank" rel="noopener">微雪接口图</a>中的 10 号）。</li>
+  <li>点击「连接并开始录制」，在弹窗选刚插入的设备。连上后按平时的方式复现一次。</li>
+  <li>无屏版可直接录制并下载。屏幕变黑时点击「标记黑屏」，保持线插着，等约 10 秒，再下载报告发给维护者。</li>
+</ol>
+<p>屏幕黑着也可以试。日志和报告留在本机，下载后由你自行发送。</p>
+<div class="actions">
+  <button id="diagnostic-connect">连接并开始录制</button>
+  <button id="diagnostic-mark" class="secondary" disabled>标记黑屏</button>
+  <button id="diagnostic-stop" class="secondary" disabled>停止录制</button>
+</div>
+<p id="diagnostic-status" class="step-result" role="status">等待连接 USB。</p>
+<p id="diagnostic-result" aria-live="polite"></p>
+<button id="diagnostic-download" disabled>下载诊断报告</button>
+<details>
+  <summary>查看诊断记录</summary>
+  <pre id="diagnostic-log" class="diagnostic-log">还没有记录。</pre>
+</details>
+<details>
+  <summary>弹窗里没有设备，或连上后又消失</summary>
+  <p>用原来刷机成功的线和 USB 口，先断开配置页的 USB 连接，关闭其它串口工具。换另一根数据线，直连电脑试一次。</p>
+  <p>如果刚按 PWR 就黑屏，试试轻点屏幕或短按一下 BOOT。若仍无串口，告诉维护者屏幕亮的是画面还是只有背光，以及弹窗里的设备是否随黑屏消失。</p>
+</details>
+</section>
+</main>
+<script type="module" src="diagnostics.js"></script></body></html>

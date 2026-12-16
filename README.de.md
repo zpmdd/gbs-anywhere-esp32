@@ -2,7 +2,9 @@
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
-# gbs-anywhere ESP32
+# LamaBuddy · Lokaler USB-Installer
+
+Mit `python3 installer/serve.py` oder unter Windows mit `py -3 installer/serve.py` starten. [Installer](http://127.0.0.1:8765/) in Chrome oder Edge öffnen. [Technische Anleitung](installer/README.md).
 
 **Mühle, Espressomaschine und Kaffeeablauf — auf einem ESP32-S3 oder ESP32-S31.**
 
@@ -22,7 +24,7 @@ Sechs integrierte Varianten mit chinesischem Assistenten. Den Link zum geschütz
 
 [S3 N8R8](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 1.75](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-175) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) · [LCD 4B](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md)
 
-`main` · `sh firmware/integrated/tools/build-integrated.sh headless`
+`manes/web-installer` · `python3 installer/serve.py`
 
 [Firmware bauen](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 

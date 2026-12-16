@@ -1,0 +1,39 @@
+{
+  "branch": "manes/amoled-175",
+  "commit": "8a416e0184aaf461858f07e937938d442bdee931",
+  "model": "lamabuddy-esp32s3-amoled175",
+  "name": "Waveshare ESP32-S3-Touch-AMOLED-1.75 · 圆屏",
+  "chip": "ESP32-S3",
+  "flash": "16MB",
+  "elfSha256": "81f139d49b07efc32e086e94f4a180fd29d32741737db9464f6981b00b1c830c",
+  "parts": [
+    {
+      "path": "bootloader.bin",
+      "offset": 0,
+      "size": 20832,
+      "sha256": "0bb533f290ae51fc906178be2279ddb83c80cff66916c76e15b7026bbe54643a",
+      "md5": "22dd203718daaac7a178ccc973f8101c"
+    },
+    {
+      "path": "partition-table.bin",
+      "offset": 32768,
+      "size": 3072,
+      "sha256": "898ba331f776db59d2ecbb5f7f585052e405d33f395b5fa36996a06c7e38f1ae",
+      "md5": "97d178f8b989aa6f3986841425ab1992"
+    },
+    {
+      "path": "ota_data_initial.bin",
+      "offset": 122880,
+      "size": 8192,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f",
+      "md5": "84d04c9d6cc8ef35bf825d51a5277699"
+    },
+    {
+      "path": "lamabuddy_esp32_s3_hub.bin",
+      "offset": 196608,
+      "size": 3960432,
+      "sha256": "6e54a623586e5fc2f037b8e644bb71c67f5c6bbc3f0decff6f58bb9bd6e361c8",
+      "md5": "fab8730e38cffdf6228e33f7513063f7"
+    }
+  ]
+}

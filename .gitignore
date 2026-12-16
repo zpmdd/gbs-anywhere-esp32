@@ -5,3 +5,6 @@ sdkconfig.old
 managed_components/
 /dependencies.lock
 __pycache__/
+node_modules/
+installer/dist/
+*.sqlite3*

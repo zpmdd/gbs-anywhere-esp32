@@ -2,7 +2,9 @@
   <a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.de.md">Deutsch</a>
 </p>
 
-# gbs-anywhere ESP32
+# LamaBuddy · 本地 USB 刷机与配置
+
+解压整个安装包，双击 Windows 的 `start-installer.cmd` 或 Mac 的 `start-installer.command`，用电脑 Chrome 或 Edge 打开 [本地刷机页面](http://127.0.0.1:8765/)。[构建和部署说明](installer/README.md)。
 
 **用一块 ESP32-S3 或 ESP32-S31，连接磨豆机、咖啡机和每天的咖啡流程。**
 
@@ -22,7 +24,7 @@
 
 [S3 N8R8](https://github.com/zpmdd/gbs-anywhere-esp32/tree/main) · [LCD 1.69](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/lcd-169) · [AMOLED 1.75](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-175) · [AMOLED 2.16](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/amoled-216) · [ESP-Mosaico S31](https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/s31) · [LCD 4B](https://github.com/zpmdd/gbs-anywhere-esp32/blob/main/docs/LCD4B.md)
 
-`main` · `sh firmware/integrated/tools/build-integrated.sh headless`
+`manes/web-installer` · `python3 installer/serve.py`
 
 [分支与编译方法](docs/DEVICE_PROFILES.md) · `sh tools/build-device.sh`
 

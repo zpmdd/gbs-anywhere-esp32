@@ -1,0 +1,10 @@
+{
+  "name": "lamabuddy-installer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 serve.py",
+    "test": "node --test test/*.test.js && python3 -m unittest discover -s access -p 'test_*.py' && python3 -m unittest discover -s test -p 'test_*.py'"
+  },
+  "dependencies": {"esptool-js": "0.7.1"}
+}

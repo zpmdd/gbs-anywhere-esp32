@@ -1,0 +1,39 @@
+{
+  "branch": "manes/lcd-169",
+  "commit": "c58246880a0447ca48ecc4e6654723c8233dba1a",
+  "model": "lamabuddy-esp32s3-touch",
+  "name": "Waveshare ESP32-S3-Touch-LCD-1.69",
+  "chip": "ESP32-S3",
+  "flash": "16MB",
+  "elfSha256": "5a59fa3c5d736f909e66ac61ed30a5b8486f8255f45536343532c119cd447646",
+  "parts": [
+    {
+      "path": "bootloader.bin",
+      "offset": 0,
+      "size": 20832,
+      "sha256": "2eb97e6a6df4072db389da25c09892deac6511555f59a8acf49006a7f628fd68",
+      "md5": "fd88776d0c993d49cfddb6739b7bc5af"
+    },
+    {
+      "path": "partition-table.bin",
+      "offset": 32768,
+      "size": 3072,
+      "sha256": "898ba331f776db59d2ecbb5f7f585052e405d33f395b5fa36996a06c7e38f1ae",
+      "md5": "97d178f8b989aa6f3986841425ab1992"
+    },
+    {
+      "path": "ota_data_initial.bin",
+      "offset": 122880,
+      "size": 8192,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f",
+      "md5": "84d04c9d6cc8ef35bf825d51a5277699"
+    },
+    {
+      "path": "lamabuddy_esp32_s3_hub.bin",
+      "offset": 196608,
+      "size": 2831856,
+      "sha256": "e094b9a04a2fc4be59a2bf239ba77c7694e23da058846aa1571b534fead03c1e",
+      "md5": "5aec59d3fcab8861117c4f132d1b9e7e"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+installer/*/*.bin binary
+installer/vendor/* -text -diff
+installer/*.json text eol=lf
+installer/*/manifest.json text eol=lf
+start-installer.cmd text eol=crlf
+start-installer.command text eol=lf

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="same-origin"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LamaBuddy · 安装与设置</title><link rel="stylesheet" href="style.css"></head><body>
+<header><span class="brand">LamaBuddy</span><a href="diagnostics.html">USB 故障诊断</a></header>
+<main>
+<div class="intro"><p class="eyebrow"><span id="site-edition">LamaBuddy 安装向导</span> · 六款设备</p><h1>接上 USB，<br>选好板型再安装。</h1><p>准备电脑 Chrome 或 Edge、一根 USB 数据线，以及家里的 Wi-Fi。每一步完成后会亮起绿色勾选，再点“下一步”。</p></div>
+<nav aria-label="配置进度"><ol id="progress"></ol></nav>
+<div class="wizard-heading"><span id="step-counter">第 1 步，共 10 步</span><span id="progress-count">尚未开始</span></div>
+<div id="message" role="status" aria-live="polite">先确认设备的完整型号。已安装 LamaBuddy 的设备可以跳过刷机。</div>
+<aside id="access-help" hidden><strong>网站访问已到期或被撤销</strong><p>已保存的设备设置仍然有效。<a href="login" target="_blank" rel="noopener">在新页面重新输入访问码</a>，然后回到本页点击继续；本页输入会保留。</p><button id="access-retry" class="secondary">已重新验证，继续</button></aside>
+<aside id="connection-help" hidden><strong>需要恢复 USB 配置连接</strong><p id="connection-detail"></p><button id="reconnect-button" class="secondary">回到连接步骤</button></aside>
+
+<section id="install" class="step-panel" data-step="install" aria-labelledby="install-title">
+<div class="step">01 / 安装</div><h2 id="install-title" tabindex="-1">先把程序装进设备</h2><div id="install-result" class="step-result" role="status"></div>
+<p>请只连接要刷的那一台设备。先核对板背或包装上的完整型号，网页可以识别芯片，但无法区分同芯片的不同屏幕。</p>
+<label>你的设备<select id="board"><option value="" selected disabled>选择设备型号 · 共 6 款</option><option value="headless">ESP32-S3 · 无屏集成版 N8R8</option><option value="touchscreen">Waveshare ESP32-S3-Touch-LCD-1.69</option><option value="amoled175">Waveshare ESP32-S3-Touch-AMOLED-1.75 · 圆屏</option><option value="amoled216">Waveshare ESP32-S3-Touch-AMOLED-2.16 · 方屏</option><option value="mosaico">Espressif ESP-Mosaico · ESP32-S31</option><option value="lcd4b">Waveshare ESP32-S3-Touch-LCD-4B · 测试版</option></select></label>
+<aside id="model-help" hidden><strong id="model-title"></strong><p id="board-note"></p>
+<div id="lcd4b-note" hidden>请用 <b>ESP32-S3 USB</b> 口（<a href="https://docs.waveshare.net/ESP32-S3-Touch-LCD-4B/#资源简介" target="_blank" rel="noopener">微雪接口图</a>中的 10 号）。开机黑屏请用 <a href="diagnostics.html">USB 故障诊断</a> 录制报告。</div>
+<a id="s31-guide" hidden target="_blank" rel="noopener" href="https://docs.espressif.com/projects/esp-dev-kits/zh_CN/latest/esp32s31/esp-mosaico/user_guide.html">查看 ESP-Mosaico 按键和下载说明</a></aside>
+<p id="release-note">正在读取固件信息…</p>
+<label class="check"><input id="board-confirm" type="checkbox">我已核对完整型号，了解刷机会替换原程序，并已备份需要保留的数据。</label>
+<details id="factory-options"><summary>首次安装提示分区不同？</summary>
+<p>仅在确认是全新板卡或已经备份原程序后使用。替换分区可能让原有数据无法使用。型号不确定、已刷过其他型号或有重要配置时，请先停下核对。</p>
+<label class="check"><input type="checkbox" id="replace-factory">我已确认可以替换出厂程序和原分区布局</label></details>
+<div class="actions"><button id="install-action" disabled>安装固件</button><button id="existing-button" class="secondary">已有 LamaBuddy，直接连接</button></div>
+<div id="flash-status" hidden><progress id="flash-progress" max="100" value="0" aria-label="写入进度"></progress><p id="flash-detail" role="status"></p></div>
+<div class="help-box"><h3>选择串口后怎么做？</h3><ol class="instructions"><li>在浏览器的弹窗选刚插入的 USB 设备，点“连接”。网页会先检查下载的固件和芯片，再开始写入。</li><li>保持电脑唤醒，不要拔线。看到“写入和校验均已完成”后，点“下一步”核对启动版本。</li><li>同型号、同分区升级时保留配置区。刷写会改为从新写的应用启动。仅想改设置时，请直接连接。</li></ol></div>
+<details><summary>没有串口，或提示连接失败？</summary><p>先换一根数据线，关闭其他串口工具。S3 按住 BOOT，短按 RESET 或重新插入 USB 后松开 BOOT。S31 请关机后按住 BOOT 开机，选择新出现的下载串口。始终只连接一块板。</p></details>
+</section>
+
+<section id="connect" class="step-panel" data-step="connect" aria-labelledby="connect-title" hidden>
+<div class="step">02 / USB</div><h2 id="connect-title" tabindex="-1">让网页认识这台设备</h2><div id="connect-result" class="step-result" role="status"></div>
+<ol class="instructions"><li id="reboot-help">松开 BOOT，等待设备正常启动。如果没有启动，短按复位或重新通电。</li><li>新机自动开启配置窗口。<span id="setup-hint"></span></li><li>点“连接设备”，选择这台设备的 USB 串口并允许连接。</li></ol>
+<div class="actions"><button id="connect-button">连接设备</button><button id="refresh-button" class="secondary">刷新状态</button><button id="disconnect-button" class="text-button">断开 USB</button></div><p id="device-status" class="muted">尚未连接</p>
+<button id="boot-open" hidden>开启无屏配置</button><p>成功操作会续期配置窗口，后台查询不会续期。窗口到期后可按上方提示重新开启，已保存的设置会保留。</p>
+</section>
+
+<section id="wifi" class="step-panel" data-step="wifi" aria-labelledby="wifi-title" hidden>
+<div class="step">03 / WI-FI</div><h2 id="wifi-title" tabindex="-1">连接家里的网络</h2><div id="wifi-result" class="step-result" role="status"></div>
+<p>使用 <b>2.4 GHz Wi-Fi</b>。咖啡机、磨豆机和 LamaBuddy 应连接同一个路由器，不要使用彼此隔离的访客网络。</p>
+<form id="wifi-form"><label>Wi-Fi 名称<input name="ssid" required maxlength="32" autocomplete="off"></label><label>Wi-Fi 密码<input name="password" type="password" required minlength="8" maxlength="63" autocomplete="off"></label><button>保存并连接 Wi-Fi</button></form>
+<div class="help-box"><h3>保存后设备会重启</h3><p>等设备重新启动。本页会继续读取状态；若显示 USB 断开，请回到连接步骤重新连接。出现绿色“已完成”后再继续。已有网络显示连接成功时，可以直接点“下一步”。</p></div>
+</section>
+
+<section id="account" class="step-panel" data-step="account" aria-labelledby="account-title" hidden>
+<div class="step">04 / 咖啡机</div><h2 id="account-title" tabindex="-1">登录辣妈账号并选择咖啡机</h2><div id="account-result" class="step-result" role="status"></div>
+<p>先确认 La Marzocco 官方 App 能看到你的咖啡机，并且咖啡机在线。这里使用同一个账号。账号信息通过 USB 交给设备，由设备直接登录厂商云端。</p>
+<h3>① 登录账号</h3><form id="account-form"><label>账号 / 邮箱<input name="username" type="email" required maxlength="96" autocomplete="username"></label><label>密码<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label><button>登录并查找咖啡机</button></form>
+<h3>② 选择你要使用的咖啡机</h3><button id="machines-button" class="secondary">读取我的咖啡机</button><form id="machine-form" hidden><label>选择咖啡机<select name="serial" id="machines"></select></label><button>使用这台咖啡机</button></form><p id="cloud-status"></p>
+<aside id="policy-hint" hidden>请先在官方 App 完成账号登录、条款或隐私政策确认，再回这里刷新。不要反复注册或更换设备身份。</aside>
+<details><summary>登录或读取失败怎么办？</summary><p>检查账号密码和设备 Wi-Fi；首次连接还需要校准时间。若官方 App 有条款提示，请先完成确认。登录成功后仍需选择咖啡机；已经保存并显示就绪时，无需重复登录。</p></details>
+</section>
+
+<section id="features" class="step-panel" data-step="features" aria-labelledby="features-title" hidden>
+<div class="step">05 / 功能</div><h2 id="features-title" tabindex="-1">只开启你会用到的功能</h2><div id="features-result" class="step-result" role="status"></div>
+<form id="features-form"><label class="check"><input name="hasScale" type="checkbox">我有 Acaia × La Marzocco 联名秤</label><p>没有这款秤就不要勾选。重量显示、自动出杯量和相关后台读取会随之关闭。</p><label class="check"><input name="grinderEnabled" type="checkbox">连接 E65W GbS 磨豆机</label><p>不勾选会跳过配对和日志步骤，咖啡机控制仍可使用。</p><label>萃取结果回传<select name="feedbackMode"><option value="off">关闭 · 仅监测</option><option value="time">仅按萃取时间回传</option><option value="measured">按实测重量和时间回传（需要联名秤）</option></select></label>
+<p id="feature-hint">仅时间模式不把目标重量冒充实测重量；必须能匹配到本杯目标，才会回传。没有秤时建议使用此模式，并在后续步骤验证日志。</p><button>保存功能选择</button></form>
+</section>
+
+<section id="grinder-section" class="step-panel" data-step="pairing" aria-labelledby="pairing-title" hidden>
+<div class="step">06 / 配对</div><h2 id="pairing-title" tabindex="-1">让磨豆机认出 LamaBuddy</h2><div id="pairing-result" class="step-result" role="status"></div>
+<aside><strong>配对前先做两件事</strong><ol class="instructions"><li>关闭其他 GbS 客户端，包括其他 ESP 设备、电脑程序和 Docker。</li><li>保持磨豆机空闲，配对完成前不要磨豆。已经稳定配好的设备不需要删除配对。</li></ol></aside>
+<div class="help-box"><h3>在磨豆机屏幕上操作</h3><p>从主菜单转动旋钮，找到“连接性”并进入；在“连接设置”中选择“机器对机器”，向下找到“GBS 咖啡机”。</p><p class="menu-path">连接性 → 机器对机器 → GBS 咖啡机 → 本地 WiFi</p><p>将“冲煮头选择”设为“冲煮头 1”，查看“启用 gbs-anywhere”及本地 WiFi 状态。已连接时可见“已连接本地 WiFi”“状态 开启”。</p><p><b>进入本地 WiFi 配对区域后保持该页打开</b>，配对码可能只会在这里出现。配对码以本页当前显示为准，不要照抄教程里的示例数字。</p></div>
+<form id="grinder-form"><label>磨豆机 Wi-Fi IP 地址<input name="host" required inputmode="decimal" placeholder="例如 192.168.1.50" maxlength="15"></label><p>从“连接性 → WiFi 设置”向下查看“IP 地址”，不要填写设备编号或路由器地址。</p><button>连接磨豆机并申请配对</button></form>
+<div class="pair-card"><h3 id="pair-title">等待连接</h3><p id="pair-detail"></p><output id="pair-code" aria-label="当前配对码" hidden></output><button id="accept-button" hidden>已在磨豆机接受这个码</button><form id="pair-id-form" hidden><label>磨豆机显示的“配对 ID”<input name="pairingId" type="number" min="1" max="4294967295" step="1" required></label><p>打开“GBS 咖啡机 → 配置”，在“通用 WIFI 咖啡机配置”中读取“配对 ID”。这里填的是接受配对后保存的编号，不是上面的配对码。即使磨豆机显示“未连接”，也可先验证已有编号。</p><button>验证已有配对 ID</button></form><div id="restart-pair" hidden><label class="check"><input id="restarted" type="checkbox">确认没有设备编号，且已手动重启磨豆机并恢复联网</label><button id="retry-button">重新申请配对</button></div></div>
+<details><summary>为什么要静默等待几分钟？</summary><p>部分磨豆机接受配对后会保存或重启。此时程序会停止访问磨豆机，页面显示剩余等待时间。请不要重复申请、清除配置或开始磨豆。等待结束后，按提示补填已有设备编号即可。</p></details>
+</section>
+
+<section id="logs" class="step-panel" data-step="logs" aria-labelledby="logs-title" hidden>
+<div class="step">07 / 日志</div><h2 id="logs-title" tabindex="-1">验证日志和配方读取</h2><div id="logs-result" class="step-result" role="status"></div>
+<p>Owner 是磨豆机的所有者账户，和辣妈账号是两套密码。程序通过磨豆机日志找到本杯配方，你不需要手动抄写每杯的编号。</p>
+<form id="owner-form"><label>磨豆机 Owner 密码<input name="password" type="password" maxlength="64" autocomplete="off" placeholder="设备已保存时可以留空"></label><label class="check"><input name="follow" type="checkbox">按磨豆机配方自动设置咖啡机出杯量（需要联名秤）</label><p id="follow-hint">启用后，每次新磨豆会匹配这一杯的配方，再设置咖啡机的目标出杯量。</p><button>保存日志设置</button></form>
+<div class="actions"><button id="logs-button">验证日志访问</button><button id="skip-logs-button" class="text-button">暂不使用日志和配方跟随</button></div><p id="logs-status"></p><p id="logs-required" hidden>仅时间回传需要本杯目标信息，请完成日志验证后继续。</p>
+<details><summary>密码正确，仍然无法下载？</summary><p>先确认上一页显示配对成功，磨豆机没有正在磨豆，也不在配对静默等待中。然后核对 Owner 密码并重试。访问验证通过只代表能下载日志；本杯配方要在新的磨豆任务产生后匹配。</p></details>
+</section>
+
+<section id="steam" class="step-panel" data-step="steam" aria-labelledby="steam-title" hidden>
+<div class="step">08 / 蒸汽</div><h2 id="steam-title" tabindex="-1">按你的习惯控制蒸汽</h2><div id="steam-result" class="step-result" role="status"></div><p>不需要自动控制时，保持不勾选并保存即可。示例时段只是初始值，请按自己的制作习惯修改。</p>
+<form id="steam-form"><label class="check"><input name="enabled" type="checkbox">启用智能蒸汽</label><label>固定时区<select name="utcOffsetMinutes"><option value="480">北京时间 UTC+08:00</option><option value="0">UTC+00:00</option><option value="60">UTC+01:00</option><option value="120">UTC+02:00</option><option value="-300">UTC−05:00</option><option value="-240">UTC−04:00</option><option value="-480">UTC−08:00</option><option value="-420">UTC−07:00</option></select></label>
+<div class="windows"><fieldset><legend>时段一</legend><label class="check"><input name="window0" type="checkbox" checked>使用这个时段</label><label>开始<input name="start0" type="time" value="07:00" required></label><label>结束<input name="end0" type="time" value="12:00" required></label><label>蒸汽<select name="target0"><option value="false">关闭</option><option value="true">开启</option></select></label></fieldset><fieldset><legend>时段二</legend><label class="check"><input name="window1" type="checkbox" checked>使用这个时段</label><label>开始<input name="start1" type="time" value="14:00" required></label><label>结束<input name="end1" type="time" value="20:00" required></label><label>蒸汽<select name="target1"><option value="true">开启</option><option value="false">关闭</option></select></label></fieldset></div><p>时段须在同一天内，不能重叠；结束填 00:00 表示当日结束。其他时间保持手动设置。固定时区不会自动切换夏令时。</p><button>保存蒸汽规则</button></form>
+<div class="help-box"><h3>什么时候生效？</h3><p>保存后先让咖啡机关机至少 1 分钟，规则从下次开机开始生效。保存不会立即打断当前预热，手动操作仍然优先。</p></div>
+</section>
+
+<section id="sound" class="step-panel" data-step="sound" aria-labelledby="sound-title" hidden>
+<div class="step">09 / 声音</div><h2 id="sound-title" tabindex="-1">试听一次提示音</h2><div id="sound-result" class="step-result" role="status"></div>
+<p><b>全新配置默认静音。</b>没有声音通常是音量为 0%，不代表扬声器损坏。</p><ol class="instructions"><li>在 LamaBuddy 屏幕打开 <b>设置 → 显示与声音 → 音量</b>。</li><li>把音量调到合适位置，建议先试 80%，再点保存。</li><li>保存后应听到成功提示音。确认听到后，再点下方按钮。</li></ol><p id="sound-status">连接设备后读取当前音量。</p><div class="actions"><button id="sound-heard-button">已听到提示音</button><button id="sound-muted-button" class="secondary">我选择保持静音</button></div><p>正常做咖啡时，配方设置成功和结果回传确认会提示；等待和刷新不会反复响。</p>
+</section>
+
+<section id="finish" class="step-panel" data-step="finish" aria-labelledby="finish-title" hidden>
+<div class="step">10 / 完成</div><h2 id="finish-title" tabindex="-1">准备好你的第一杯</h2><div id="finish-result" class="step-result" role="status"></div><ul id="setup-summary" class="summary-list"></ul>
+<label class="check"><input id="activate" type="checkbox">启用磨豆机自动回传（从下一杯新任务开始）</label><button id="finish-button">完成设置</button><p id="finish-status"></p>
+<div class="help-box"><h3>第一次做咖啡，按这个顺序</h3><ol class="instructions"><li>点“完成设置”，再断开电脑 USB；用普通 USB 电源供电，把设备放在咖啡机附近。</li><li>咖啡机预热好；使用联名秤时，先确认秤已连接。</li><li><span id="first-grind">磨一份豆，等待 LamaBuddy 显示新任务和配方已就绪，再核对目标出杯量。</span></li><li id="first-brew">正常萃取。结束后查看“磨豆机已接收 / 回传成功”；失败时按屏幕提示处理，不要把旧杯手动重复发送。</li></ol></div>
+<details><summary>需要全部重新配置？</summary><p>这会清除 LamaBuddy 的 Wi-Fi、账号、配对和偏好。日常升级或断线恢复不需要清除。磨豆机中的已有配对项由其屏幕管理。</p><label class="check"><input id="reset-confirm" type="checkbox">我确认清除这台设备的全部配置</label><button id="reset-button" class="danger">清除并重新开始</button></details>
+</section>
+<div class="wizard-actions"><button id="previous-button" class="secondary" disabled>上一步</button><p id="next-hint">完成本步后继续</p><button id="next-button" disabled>下一步</button></div>
+</main>
+<footer>实验性开源项目，与 La Marzocco、Acaia、Mahlkönig 及 Waveshare 无隶属关系。<br><a id="source-link" href="source.zip">本次固件对应源代码</a> · <a href="https://github.com/zpmdd/gbs-anywhere-esp32/tree/manes/web-installer">本地刷机版</a> · <a href="https://github.com/zpmdd/gbs-anywhere-esp32">项目与 AGPL-3.0 许可</a> · <a href="https://downloads.mahlkoenig.de/Service/Mahlkonig_Software_Manual_Grind_by_Sync.pdf">磨豆机官方软件手册（英文）</a> · <a href="https://github.com/Skamba/gbs-anywhere">上游 GbS Anywhere</a><form id="logout" action="logout" method="post"><button class="text-button">退出网站访问</button></form></footer>
+<script type="module" src="app.js"></script></body></html>
